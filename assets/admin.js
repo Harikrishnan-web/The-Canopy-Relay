@@ -1,4 +1,6 @@
 import {$,cloud,workspace} from './ui.js';
+import {rackArt} from './art.js';
+$('loginArt').innerHTML=rackArt();
 const msg=text=>{$('notice').textContent=text;};
 let service,version=0,unwatch=()=>{},shownLayout='';
 const ws=workspace({admin:true,onRender(f){
