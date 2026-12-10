@@ -1,0 +1,39 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function admin() {
+      return request.auth != null && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    match /admins/{uid} { allow get: if request.auth != null && request.auth.uid == uid; }
+    match /settings/scanner {
+      allow read: if true;
+      allow write: if admin() && request.resource.data.keys().hasOnly(['enabled']) && request.resource.data.enabled is bool;
+    }
+    match /farms/{farm} {
+      allow read: if resource.data.isPublic == true || admin();
+      function validFarm(d) {
+        return d.keys().hasOnly(['name','location','schema','isPublic','verticals','perVertical']) &&
+          d.schema == 2 && d.isPublic == true && d.name is string && d.name.size() > 0 && d.name.size() <= 70 &&
+          d.location is string && d.location.size() <= 100 && d.verticals is int && d.verticals >= 1 && d.verticals <= 16 &&
+          d.perVertical is int && d.perVertical >= 1 && d.perVertical <= 32;
+      }
+      allow create: if admin() && validFarm(request.resource.data);
+      allow update: if admin() && resource.data.schema == 2 && validFarm(request.resource.data);
+      match /plants/{plant} {
+        function farmData(){ return get(/databases/$(database)/documents/farms/$(farm)).data; }
+        allow read: if farmData().isPublic == true || admin();
+        function valid(d,f) {
+          return d.keys().hasOnly(['stage','health','moisture','count','disease','source','updatedAt','v','p']) &&
+            d.v is int && d.p is int && d.v >= 1 && d.v <= f.verticals && d.p >= 1 && d.p <= f.perVertical &&
+            plant == 'V' + string(d.v) + '-P' + string(d.p) && d.stage in ['sapling','growing','fruiting'] &&
+            d.health is int && d.health >= 0 && d.health <= 100 && d.moisture is int && d.moisture >= 0 && d.moisture <= 100 &&
+            d.count is int && d.count >= 0 && d.count <= 9999 && d.disease is string && d.disease.size() > 0 && d.disease.size() <= 80 &&
+            d.source in ['manual','scan'] && d.updatedAt == request.time;
+        }
+        allow create, update: if valid(request.resource.data,farmData()) && (admin() ||
+          (request.auth != null && farmData().isPublic == true && request.resource.data.source == 'scan' &&
+           get(/databases/$(database)/documents/settings/scanner).data.enabled == true));
+      }
+    }
+  }
+}
