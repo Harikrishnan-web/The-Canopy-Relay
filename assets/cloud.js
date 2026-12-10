@@ -1,8 +1,16 @@
-import {firebaseConfig} from './config.js';
+import {firebaseConfig,appCheckSiteKey} from './config.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth,signInWithEmailAndPassword,signInAnonymously,signOut,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {getFirestore,collection,doc,query,where,onSnapshot,getDocFromServer,setDoc,addDoc,updateDoc,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
-const app=initializeApp(firebaseConfig), db=getFirestore(app), auth=getAuth(app);
+const app=initializeApp(firebaseConfig);
+if (appCheckSiteKey) {
+  const {initializeAppCheck, ReCaptchaEnterpriseProvider} = await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app-check.js');
+  initializeAppCheck(app, {
+    provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
+    isTokenAutoRefreshEnabled: true
+  });
+}
+const db=getFirestore(app), auth=getAuth(app);
 export const login=(email,password)=>signInWithEmailAndPassword(auth,email,password);
 export const logout=()=>signOut(auth);
 export const userChanges=fn=>onAuthStateChanged(auth,fn);
