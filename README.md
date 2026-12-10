@@ -1,5 +1,7 @@
 # Canopy Relay
 
+[Sitelink](https://harikrishnan-web.github.io/The-Canopy-Relay/)
+
 Canopy Relay monitors tomato plants in vertical farms. Open **`index.html`** to select a farm, inspect its layout, and see live readings. Open **`admin.html`** to register farms, resize layouts, edit plants, and control the public scanner. These are the only application pages.
 
 The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Firebase Authentication identifies users, Cloud Firestore stores readings and enforces permissions, and a browser worker analyzes photos locally. GitHub Actions prepares the deployment artifact. Running the site requires neither a Node server nor a package install.
