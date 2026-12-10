@@ -11,6 +11,16 @@ service cloud.firestore {
     function admin() {
       return request.auth != null && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
+    function recentPassword(uid) {
+      return request.auth != null && request.auth.uid == uid &&
+        request.auth.token.firebase.sign_in_provider == 'password' &&
+        request.time.toMillis() < (request.auth.token.auth_time + 120) * 1000;
+    }
+    match /deleteApprovals/{farm} {
+      allow get, delete: if admin();
+      allow create, update: if recentPassword('G8AmFW7ugrUiLWMcnHsVyv366zX2') &&
+        request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+    }
     match /admins/{uid} { allow get: if request.auth != null && request.auth.uid == uid; }
     match /settings/scanner {
       allow read: if true;
@@ -25,7 +35,13 @@ service cloud.firestore {
           d.perVertical is int && d.perVertical >= 1 && d.perVertical <= 32;
       }
       allow create: if admin() && validFarm(request.resource.data);
-      allow update: if admin() && resource.data.schema == 2 && validFarm(request.resource.data);
+      allow update: if admin() && resource.data.isPublic == true && (
+        (resource.data.schema == 2 && validFarm(request.resource.data)) ||
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isPublic','deleting']) &&
+         request.resource.data.isPublic == false && request.resource.data.deleting == true &&
+         get(/databases/$(database)/documents/deleteApprovals/$(farm)).data.at + duration.value(2, 'm') > request.time &&
+         !existsAfter(/databases/$(database)/documents/deleteApprovals/$(farm))));
+      allow delete: if admin() && resource.data.deleting == true && resource.data.isPublic == false;
       match /plants/{plant} {
         function farmData(){ return get(/databases/$(database)/documents/farms/$(farm)).data; }
         allow read: if farmData().isPublic == true || admin();
@@ -37,8 +53,9 @@ service cloud.firestore {
             d.count is int && d.count >= 0 && d.count <= 9999 && d.disease is string && d.disease.size() > 0 && d.disease.size() <= 80 &&
             d.source in ['manual','scan'] && d.updatedAt == request.time;
         }
-        allow create, update: if valid(request.resource.data,farmData()) && (admin() ||
-          (request.auth != null && farmData().isPublic == true && request.resource.data.source == 'scan' &&
+        allow delete: if admin() && farmData().get('deleting',false) == true;
+        allow create, update: if farmData().isPublic == true && valid(request.resource.data,farmData()) && (admin() ||
+          (recentPassword('GqBMqL4JLxPLJaYlmCGlhD2ihef2') && farmData().isPublic == true && request.resource.data.source == 'scan' &&
            get(/databases/$(database)/documents/settings/scanner).data.enabled == true));
       }
     }

@@ -1,12 +1,13 @@
+import {analyzePhoto} from './photo.js';
 import {layout,display,escape,validReading,sampleFarm,sampleDocs} from './model.js';
 import {plantArt} from './art.js';
 export const $=id=>document.getElementById(id);
 export const icon=n=>`<svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#${n}"/></svg>`;
 export const cloud=import('./cloud.js');
 export function workspace({admin=false,onRender,onError}){
- let list=[],farm,docs=[],rows=[],stopPlants=()=>{},stopFarms=()=>{},stopToggle=()=>{},enabled=false,active=null,worker=null,source='manual',generation=0,listenerKey=null;
+ let list=[],farm,docs=[],rows=[],stopPlants=()=>{},stopFarms=()=>{},stopToggle=()=>{},active=null,scan=null,source='manual',generation=0,listenerKey=null;
  const dialog=$('detail'),form=$('reading');
- function cancel(){worker?.terminate();worker=null;$('photo').value='';$('photo').disabled=false;}
+ function cancel(){scan?.abort();scan=null;if(admin){$('photo').value='';$('photo').disabled=false;}}
  function close(){cancel();active=null;if(dialog.open)dialog.close();}
  function render(){
    rows=farm?layout(farm,docs):[];
@@ -28,11 +29,8 @@ export function workspace({admin=false,onRender,onError}){
    }).catch(onError);}
  }
  function setEnabled(value){
-   enabled=value;
-   if(!admin&&active){
-     $('scanner').hidden=!(value&&farm?.schema===2);
-     if(!value){cancel();form.hidden=true;}
-   }
+   if($('scanLink'))$('scanLink').hidden=!value;
+
  }
  async function start(){const c=await cloud;stopFarms=c.farms(data=>{list=data;select(farm?.id);},e=>{list=[];select(null);onError(e);});
  stopToggle=c.toggleChanges(setEnabled,()=>setEnabled(false));}
@@ -46,29 +44,24 @@ export function workspace({admin=false,onRender,onError}){
    $('detailTitle').textContent=p.id;
    $('detailBody').innerHTML=`<div class="detail-art">${plantArt(p)}<div><b>${escape(farm.name)}</b><span class="stage">${escape(p.species)} · ${escape(p.stage||'Unrecorded')}</span></div></div><dl class="facts">${[['Health',display(p.health,'%')],['Moisture',display(p.moisture,'%')],['Tomato count',display(p.count)],['Disease status',p.disease||'Unrecorded']].map(([k,v])=>`<div><dt>${k}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>${p.source==='scan'?'<p>Photo-based estimates</p>':''}`;
    const writable=farm!==sampleFarm&&farm.schema===2;
-   $('scanner').hidden=!(writable&&(admin||enabled));form.hidden=!(writable&&admin);fill(p);
-   $('scanState').textContent='';$('saveState').textContent='';dialog.showModal();
+   dialog.showModal();
+   if(!admin)return;
+   $('scanner').hidden=!writable;form.hidden=!(writable&&admin);fill(p);
+   $('scanState').textContent='';$('saveState').textContent='';
  };
  $('closeDetail').onclick=close;dialog.addEventListener('close',()=>{active=null;cancel();});
- $('photo').onchange=async e=>{
-   let file=e.target.files[0];e.target.value='';if(!file||!active||(!admin&&!enabled))return;
-   if(file.size>10*1024*1024||!['image/png','image/jpeg','image/webp'].includes(file.type)){$('scanState').textContent='Choose a JPEG, PNG or WebP up to 10 MB.';return;}
-   cancel();$('photo').disabled=true;$('scanState').textContent='Loading the on-device vision model. The first download may take a few minutes.';
-   form.hidden=true;worker=new Worker(new URL('./vision.js',import.meta.url),{type:'module'});
-   const current=worker;
-   function failed(message){if(current!==worker)return;cancel();$('scanState').textContent=message;form.hidden=!admin;}
-   worker.onerror=()=>failed('Vision model unavailable. Check the connection and browser WebGPU support.');
-   worker.onmessage=({data})=>{
-     if(current!==worker)return;
-     if(data.error){failed(data.error);return;}
-     if(data.status){$('scanState').textContent=data.status;return;}
-     cancel();source='scan';fill(data.reading);form.hidden=false;
-     if(!admin&&validReading(data.reading)){form.requestSubmit();return;}$('scanState').textContent='Review the visual estimates. Fill any uncertain readings before saving.';
-   };
-   worker.postMessage(file);file=null;
+ if(admin)$('photo').onchange=async e=>{
+   const file=e.target.files[0];e.target.value='';if(!file||!active)return;
+   cancel();const current=scan=new AbortController();$('photo').disabled=true;form.hidden=true;
+   try{
+     const data=await analyzePhoto(file,{signal:current.signal,onStatus:s=>$('scanState').textContent=s});
+     if(current!==scan)return;
+     source='scan';fill(data);$('scanState').textContent='Review the visual estimates before saving.';
+   }catch(err){if(current===scan)$('scanState').textContent=err.message;}
+   finally{if(current===scan){cancel();form.hidden=false;}}
  };
- form.onsubmit=async e=>{
-   e.preventDefault();if(!active||(!admin&&(!enabled||source!=='scan')))return;
+ if(admin)form.onsubmit=async e=>{
+   e.preventDefault();if(!active)return;
    const data=Object.fromEntries(new FormData(form));for(const k of ['health','moisture','count'])data[k]=Number(data[k]);
    data.disease=data.disease.trim();if(!validReading(data)){$('saveState').textContent='Complete all fields with valid readings.';return;}
    const button=form.querySelector('button'),target=active;button.disabled=true;

@@ -130,3 +130,10 @@ dt { font-size: .85rem; color: var(--muted) } dd { margin: .15rem 0; font-weight
   main, .top { width: calc(100% - 1.25rem) }
 }
 @media (forced-colors: active) { .switch input { appearance: auto } .switch input::before { display: none } }
+#scanPanel { max-width: 48rem; margin-inline: auto }
+#review h2 { margin-block: 1.6rem .7rem }
+#review .formgrid label { min-width: 0 }
+#deleteArea { margin-block: 1.2rem; padding: 1rem; border: 1px solid #e6c8bd; border-radius: .7rem }
+#deleteArea summary { cursor: pointer; font-weight: 650; color: #813d2c }
+#removeFarm { max-width: 30rem; margin-top: 1rem }
+.danger { background: #823d2d; color: white }

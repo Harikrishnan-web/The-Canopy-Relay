@@ -16,10 +16,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Stage the two pages and their browser assets
+      - name: Stage the application pages and their browser assets
         run: |
           mkdir -p "$RUNNER_TEMP/site/assets"
-          cp index.html admin.html "$RUNNER_TEMP/site/"
+          cp index.html admin.html scan.html "$RUNNER_TEMP/site/"
           cp assets/*.js assets/icons.svg assets/styles.css "$RUNNER_TEMP/site/assets/"
       - name: Write browser runtime configuration
         env:

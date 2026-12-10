@@ -2,7 +2,7 @@
 
 [Sitelink](https://harikrishnan-web.github.io/The-Canopy-Relay/)
 
-Canopy Relay monitors tomato plants in vertical farms. Open **`index.html`** to select a farm, inspect its layout, and see live readings. Open **`admin.html`** to register farms, resize layouts, edit plants, and control the public scanner. These are the only application pages.
+Canopy Relay monitors tomato plants in vertical farms. Open **`index.html`** to select a farm, inspect its layout, and see live readings. Open **`admin.html`** to register farms, resize layouts, edit plants, and control the public scanner. When an administrator enables public scanning, **`scan.html`** appears in navigation.
 
 The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Firebase Authentication identifies users, Cloud Firestore stores readings and enforces permissions, and a browser worker analyzes photos locally. GitHub Actions prepares the deployment artifact. Running the site requires neither a Node server nor a package install.
 
@@ -28,7 +28,7 @@ The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Fi
 
 ## Configure Firebase and administrator access
 
-1. Create or select the default Cloud Firestore database in the Firebase project. Enable **Authentication → Sign-in method → Email/Password**. Enable **Anonymous** sign-in if visitors should be able to submit public scans.
+1. Create or select the default Cloud Firestore database in the Firebase project. Enable **Authentication → Sign-in method → Email/Password**. Scan submissions use a dedicated password-authenticated account.
 2. Under **Authentication → Users**, provision the dedicated account `farm-admin@the-leaf-doctor.firebaseapp.com` with the chosen administrator password. The form supplies this fixed internal identifier and asks the operator only for the password. Every device authenticates directly with Firebase. For an existing account, use its Firebase password-reset flow to set a new password. Enter passwords only in the trusted provisioning or sign-in flow. The site stores no administrator password or password hash in Git, GitHub Actions, or browser configuration.
 3. Copy the account's Firebase UID. Using a trusted Firebase console account, create `admins/<UID>` in Firestore, for example with a boolean field `active: true`. **Document existence grants access.** To revoke the role, delete the document. Setting its field to false still leaves the role in effect. Client-side rules prevent users from granting themselves this role.
 4. Publish the checked-in `firestore.rules` from the Rules tab or use the Firebase CLI from the repository root. The following command replaces the project's active Firestore ruleset. Merge rules first if other apps share the database.
@@ -52,7 +52,7 @@ The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Fi
 
 1. In the repository, open **Settings → Secrets and variables → Actions**. Add a **repository secret** named `FIREBASE_WEB_API_KEY`. Its value is the raw Firebase web key. Add the repository **variable** `APP_CHECK_SITE_KEY` when using App Check.
 2. Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**.
-3. Push to `main` or manually run **Deploy Canopy Relay to Pages** from the Actions tab. The package job stages both HTML pages, browser modules, stylesheet, and icons, then writes `assets/runtime-config.json` from the deployment settings. A missing or malformed web key fails the package step. A separate deploy job receives Pages and OIDC permissions.
+3. Push to `main` or manually run **Deploy Canopy Relay to Pages** from the Actions tab. The package job stages all three HTML pages, browser modules, stylesheet, and icons, then writes `assets/runtime-config.json` from the deployment settings. A missing or malformed web key fails the package step. A separate deploy job receives Pages and OIDC permissions.
 4. Use the deployment URL reported by GitHub. Asset paths are relative, so both a project subpath and a custom domain work. Pages deployment and Firestore rules deployment are separate operations. [GitHub Pages deployments](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 
 ## Data model and permissions
@@ -62,9 +62,9 @@ The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Fi
 | `admins/{uid}` | Existence identifies an administrator | Signed-in users can check their own record. Provisioning requires trusted access. |
 | `settings/scanner` | `enabled` boolean, global across farms | Public read, administrator write |
 | `farms/{farmId}` | `name` up to 70 characters, `location` up to 100, `schema: 2`, `isPublic: true`, `verticals` from 1–16, `perVertical` from 1–32 | Public farms are readable. Administrators create and update layouts. |
-| `farms/{farmId}/plants/V{v}-P{p}` | One current observation per position | Readable with the parent farm. Administrators can write readings. Authenticated visitors can submit scan readings when enabled. |
+| `farms/{farmId}/plants/V{v}-P{p}` | One current observation per position | Readable with the parent farm. Administrators can write readings. The dedicated scan-submission identity can save a reading after fresh password authentication while scanning is enabled. |
 
-A reading contains integer `v` and `p` coordinates, a `stage` of `sapling`, `growing`, or `fruiting`, integer `health` and `moisture` percentages from 0–100, integer `count` from 0–9,999, and a nonempty `disease` description up to 80 characters. `source` is `manual` or `scan`; `updatedAt` is a Firestore server timestamp. Rules check field names, types, ranges, coordinates, document ID, source, and timestamp. Clients cannot delete farm or reading documents under these rules.
+A reading contains integer `v` and `p` coordinates, a `stage` of `sapling`, `growing`, or `fruiting`, integer `health` and `moisture` percentages from 0–100, integer `count` from 0–9,999, and a nonempty `disease` description up to 80 characters. `source` is `manual` or `scan`; `updatedAt` is a Firestore server timestamp. Rules check field names, types, ranges, coordinates, document ID, source, and timestamp. Deletion uses a farm-specific approval and requires an authenticated administrator.
 
 New farms materialize their layout in the browser. Registering a 3 × 4 farm writes one farm document and displays 12 positions immediately. A plant document is created on its first save. Shrinking a layout hides outlying positions and removes them from metrics. Expanding restores earlier readings. Legacy public farms without layout dimensions appear read-only in one vertical. The reader prefers plant subcollection documents and falls back to an embedded array. Legacy kilogram values are not converted to fruit counts.
 
@@ -84,10 +84,10 @@ Each aggregate uses the available observations for that field. Zero counts as an
 
 ## Photo analysis and privacy
 
-1. The dashboard scanner appears inside a plant dialog only after a server-confirmed enabled setting. A cached or pending setting keeps it hidden. Administrators can scan configured farms from their editor independently.
+1. The dashboard shows an Image scan navigation link only after a server-confirmed enabled setting. Direct visits to the scanner also check this setting. A cached or pending setting keeps it hidden. Administrators can scan configured farms from their editor independently.
 2. Selecting a JPEG, PNG, or WebP up to 10 MiB starts a dedicated module worker. The worker decodes the photo, scales its longest edge to at most 768 pixels, and reads pixels through an offscreen canvas.
 3. The worker loads Transformers.js **3.7.2** from jsDelivr and **SmolVLM-500M-Instruct** weights from Hugging Face. It uses WebGPU, quantized vision and decoder weights, and deterministic decoding. A compatible GPU, sufficient memory, HTTPS or localhost, and network access for the first model download are required. [Model card](https://huggingface.co/HuggingFaceTB/SmolVLM-500M-Instruct)
-4. The model first checks for a tomato plant, then estimates stage, visible tomato count, symptoms, visual health, and surface wetness. Invalid numeric or stage answers leave fields incomplete. Complete public scans save automatically. Incomplete public scans and admin scans expose fields for review.
+4. The model first checks for a tomato plant, then estimates stage, visible tomato count, symptoms, visual health, and surface wetness. Invalid numeric or stage answers leave fields incomplete. Public scans always open a review form. Choose a farm, vertical and plant, enter the submission password, then submit. Discarding or leaving saves nothing. Admin scans populate the plant editor.
 5. The file input is cleared after selection. Photos stay in memory, and the worker is terminated after analysis, failure, or dialog closure. The browser may cache model assets. Firestore receives only the observation and its metadata.
 
 Moisture from an image is an estimate of surface appearance. Use a sensor reading for substrate moisture. Occluded fruit affects counts, and visible symptoms alone cannot establish a disease diagnosis. There is no crop-specific accuracy benchmark. A visitor allowed to submit a scan can supply values satisfying the same rules; the static client cannot prove a reading came from the model.
@@ -96,7 +96,7 @@ Moisture from an image is an estimate of surface appearance. Use a sensor readin
 
 | File | Responsibility |
 | --- | --- |
-| `index.html`, `admin.html` | Dashboard and authenticated management interface, including plant dialogs |
+| `index.html`, `admin.html`, `scan.html` | Dashboard and authenticated management interface, including plant dialogs |
 | `assets/dashboard.js`, `assets/admin.js` | Dashboard summaries and farm selection; account state, admin forms and scanner settings |
 | `assets/ui.js` | Shared workspace, listeners, plant inspection, worker lifecycle, form validation and saves |
 | `assets/cloud.js`, `assets/config.js` | Firebase SDK 11.10.0 initialization, runtime config, optional App Check, subscriptions and transactions |
@@ -121,3 +121,8 @@ Plant cards reflow with their available width. Summary cards use four columns on
 | Verify App Check before enforcement | Production reads and admin writes register valid tokens. |
 
 **Troubleshooting.** A missing runtime config usually means a fresh clone lacks the local JSON or Pages is publishing a branch instead of the Actions artifact. For key or referrer errors, check the project, API allowlist and actual hostname. For permission errors, check deployed rules, role UID and App Check metrics. A signed-in account without an admin document cannot manage farms. If only photo processing fails, check WebGPU support, model download access, file type and device memory. Manual entry remains available to administrators.
+## Submission and deletion credentials
+
+Firebase Authentication manages two additional password accounts. The scanner signs in as `scan-submit@the-leaf-doctor.firebaseapp.com` using the password entered on submission. The deletion confirmation uses `farm-removal@the-leaf-doctor.firebaseapp.com`. Secondary sessions are memory-only and isolated from the administrator session. Firestore rules bind each permission to its provisioned UID and require a password sign-in within two minutes. For a different Firebase project, create those accounts and substitute their UIDs in the rules. Rotate passwords for the existing accounts in Firebase. Passwords do not belong in GitHub Actions or the Pages bundle.
+
+To delete a farm, sign in as administrator, choose the farm, expand **Delete selected farm**, enter the deletion password and confirm its name in the prompt. The separate deletion identity issues a time-limited approval for that farm. An administrator consumes it atomically when marking the farm for removal. Public reads and plant updates stop, then the app removes plant documents in batches and deletes the farm. An interrupted cleanup appears in the admin panel for retry. Only use deletion for farms whose readings you intend to remove.
