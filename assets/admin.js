@@ -11,17 +11,17 @@ const ws=workspace({admin:true,onRender(f){
 },onError:e=>msg(e.message)});
 $('login').onsubmit=async e=>{
  e.preventDefault();const form=e.target,btn=form.querySelector('button');btn.disabled=true;
- try{await (await cloud).login(form.email.value,form.password.value);form.reset();}catch(err){msg(err.message);}finally{btn.disabled=false;}
+ try{await (await cloud).login('farm-admin@the-leaf-doctor.firebaseapp.com',form.password.value);form.reset();}catch(err){msg(err.message);}finally{btn.disabled=false;}
 };
 $('logout').onclick=()=>service.logout().catch(e=>msg(e.message));
 cloud.then(c=>{
  service=c;c.userChanges(async user=>{
  const ticket=++version;ws.stop();unwatch();$('controls').hidden=true;$('toggle').disabled=true;
  const signed=!!user&&!user.isAnonymous;$('login').hidden=signed;$('logout').hidden=!signed;
- if(!signed){msg('Sign in with your farm administrator account.');return;}
+ if(!signed){msg('Enter the farm administrator password.');return;}
  try{const allowed=await c.isAdmin(user);if(ticket!==version)return;
  if(!allowed){msg('This account has no administrator access.');return;}
- $('controls').hidden=false;msg('Signed in as '+user.email);await ws.start();if(ticket!==version)return;
+ $('controls').hidden=false;msg('Signed in as farm administrator.');await ws.start();if(ticket!==version)return;
  unwatch=c.toggleChanges(value=>{$('toggle').checked=value;$('toggle').disabled=false;},err=>msg(err.message));
  }catch(err){msg(err.message);}
  });
