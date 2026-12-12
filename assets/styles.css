@@ -181,3 +181,6 @@ input[type=date] { min-width:0; max-width:100%; appearance:none }
 }
 .bed-note { margin:.55rem 0; font-size:.95rem; color:var(--muted) }
 .rack-head h3 { flex-wrap:wrap; overflow-wrap:anywhere }
+.edit-group { background:#e7f1db; border-color:#c8ddba; font-size:.92rem }
+#detailBody { overflow-wrap:anywhere }
+@media(max-width:37rem) { .edit-group { width:100% } }

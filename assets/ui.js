@@ -17,7 +17,9 @@ export function workspace({admin=false,onRender,onError}){
  let wanted = requested.get('farm'), target = requested.get('plant');
  const rowSize=8, plantPageSize=36;
  const starts=new Map();
- let first=1, loaded=false, exporting=false;
+ let first=1, loaded=false, exporting=false, savingGroup=false;
+ const saveButton=form?.querySelector('button.primary');
+ dialog.addEventListener('cancel',event=>{if(savingGroup)event.preventDefault();});
  function reportState(){ $('report').disabled=!farm||!loaded||exporting; }
  $('report').onclick=async()=>{
    if(!farm||!loaded||exporting)return;
@@ -49,13 +51,19 @@ export function workspace({admin=false,onRender,onError}){
    const lanes=rows.map((row,i)=>{
      const v=first+i, count=farm.verticals?plantCount(farm,v):row.length;
      return `<article class="lane" data-vertical="${v}">
-       <div class="rack-head"><h3>${icon('rack')}Bed ${bedFor(v)} · Vertical ${String(v).padStart(2,'0')}</h3><small>${count} ${count===1?'plant':'plants'}</small></div>
+       <div class="rack-head"><h3>${icon('rack')}Bed ${bedFor(v)} · Vertical ${String(v).padStart(2,'0')}</h3><small>${count} ${count===1?'plant':'plants'}</small>
+       ${admin && farm.schema===2 ? `<button type="button" class="edit-group" data-group="${v}" ${loaded?'':'disabled'}>Same for all plants in V${v}</button>` : ''}</div>
        ${farm.verticals?pageBar('Plant',starts.get(v)||1,count,plantPageSize,v):''}
        <div class="plants">${row.map(plantCard).join('')}</div>
      </article>`;
    });
    $('racks').innerHTML=(farm?.verticals?pageBar('Vertical',first,farm.verticals,rowSize):'')+lanes.join('');
-   if(active){
+   if(active?.bulk){
+     if(!savingGroup && (active.v>farm.verticals || plantCount(farm,active.v)!==active.count)){
+       close();
+       $('notice').textContent='The layout changed. Choose a vertical again.';
+     }
+   }else if(active){
      const current=rows.flat().find(p=>p.id===active.id);
      if(!current)close();
      else showDetails(current);
@@ -122,6 +130,21 @@ export function workspace({admin=false,onRender,onError}){
  $('racks').onclick=e=>{
    const move=e.target.closest('[data-move]');
    if(move){movePage(move.closest('[data-row]'),Number(move.dataset.move));return;}
+   const group=e.target.closest('[data-group]');
+   if(admin && group && loaded && farm?.schema===2){
+     const v=Number(group.dataset.group),count=plantCount(farm,v);
+     active={bulk:true, v, count, farmId:farm.id, versions:new Map(docs.filter(p=>p.v===v).map(p=>[p.id,p.updatedAt]))};
+     form.reset();
+     $('scanner').hidden=true;
+     $('detailTitle').textContent='All plants in V'+v;
+     $('detailBody').textContent=farm.name+' · Bed '+bedFor(v)+' · V'+v+'-P1 through V'+v+'-P'+count;
+     form.querySelector('.field-note').textContent='Only the values you enter will be applied to every plant in this vertical, including other pages. Leave a field blank to keep each plant’s current value.';
+     form.elements.stage.options[0].textContent='Keep current stage';
+     saveButton.textContent='Apply to all '+count+' plants';
+     $('saveState').textContent='';
+     form.hidden=false;dialog.showModal();
+     return;
+   }
    const button=e.target.closest('[data-slot]');if(!button)return;
    active=rows.flat().find(p=>p.id===button.dataset.slot);if(!active)return;
    const p=active;source='manual';listenerKey=farm.id;
@@ -129,6 +152,9 @@ export function workspace({admin=false,onRender,onError}){
    const writable=farm!==sampleFarm&&farm.schema===2;
    dialog.showModal();
    if(!admin)return;
+   saveButton.textContent='Save reading';
+   form.elements.stage.options[0].textContent='Unrecorded';
+   form.querySelector('.field-note').textContent='Save any reading, even health alone. Blank fields keep their previous values.';
    $('scanner').hidden=!writable;form.hidden=!(writable&&admin);fill(p);
    $('saveState').textContent='';
  };
@@ -138,7 +164,34 @@ export function workspace({admin=false,onRender,onError}){
    camera.stop();
    const data=readFields(form);
    if(!validReading(data)){$('saveState').textContent='Enter at least one reading, such as health.';return;}
-   const button=form.querySelector('button'),target=active;button.disabled=true;
+   const button=saveButton,target=active;
+   if(button.disabled)return;
+   if(target.bulk){
+     const {count,v}=target;
+     const labels={date:'Date',bed:'Bed',stage:'Stage',leaves:'Leaves',health:'Health (%)',moisture:'Moisture (%)',count:'Tomatoes',disease:'Disease status'};
+     const summary=Object.entries(data).map(([key,val])=>labels[key]+' — '+val).join('\n');
+     if(!confirm('Apply these values to all '+count+' plants in '+farm.name+', V'+v+'?\n\n'+summary))return;
+     savingGroup=true;
+     const lock=value=>{
+       $('closeDetail').disabled=value;
+       for(const field of form.elements)field.disabled=value;
+     };
+     lock(true);
+     const progress=n=>{if(active===target)$('saveState').textContent='Saving '+n+' of '+count+' plants…';};
+     progress(0);
+     try{
+       await (await cloud).saveVertical(target,data,progress);
+       if(active===target){
+         close();
+         $('notice').textContent='Updated '+count+' plants in V'+v+'.';
+         $('racks').querySelector('[data-group="'+v+'"]')?.focus();
+       }
+     }catch(err){
+       if(active===target)$('saveState').textContent=err.message;
+     }finally{savingGroup=false;lock(false);}
+     return;
+   }
+   button.disabled=true;
    try{await (await cloud).save(listenerKey,target.id,data,source,target.updatedAt);if(active===target)close();}
    catch(err){if(active===target)$('saveState').textContent=err.message;}finally{button.disabled=false;}
  };

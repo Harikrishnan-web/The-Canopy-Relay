@@ -1,3 +1,4 @@
+import {plantCount,slot} from './model.js';
 import {firebaseConfig,appCheckSiteKey} from './config.js';
 import {initializeApp,deleteApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth,signInWithEmailAndPassword,initializeAuth,inMemoryPersistence,signOut,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
@@ -40,6 +41,34 @@ async function saveReading(database,id,key,data,source,previous){
    if(current ? !previous || !current.isEqual(previous) : !!previous)throw Error('This reading changed. Reopen the plant to use the latest values.');
    tx.set(ref,{...data,v,p,source,updatedAt:serverTimestamp()},{merge:true});
  });
+}
+// Transactions include every configured position, independent of the visible page.
+// Read the layout and all versions before writing to avoid overwriting a concurrent edit.
+export async function saveVertical({farmId,v,count,versions},data,progress) {
+  const farm=doc(db,'farms',farmId);
+  let saved=0;
+  try {
+    while(saved<count){
+      const size=Math.min(100,count-saved);
+      const refs=Array.from({length:size},(_,i)=>doc(farm,'plants',slot(v,saved+i+1)));
+      await runTransaction(db,async tx=>{
+        const layout=(await tx.get(farm)).data();
+        if(!layout?.isPublic || v>layout.verticals || plantCount(layout,v)!==count)
+          throw Error('Layout changed. Reopen the vertical.');
+        const snapshots=await Promise.all(refs.map(ref=>tx.get(ref)));
+        snapshots.forEach((snap,i)=>{
+          const previous=versions.get(snap.id), current=snap.data()?.updatedAt;
+          if(current ? !previous || !current.isEqual(previous) : !!previous)
+            throw Error(snap.id+' changed. Reopen the vertical to review the latest readings.');
+          tx.set(refs[i],{...data,v,p:saved+i+1,source:'manual',updatedAt:serverTimestamp()},{merge:true});
+        });
+      });
+      saved+=size;
+      progress(saved);
+    }
+  } catch(error) {
+    throw Error(saved+' of '+count+' plants updated. '+error.message);
+  }
 }
 async function withPassword(email,password,operation) {
   const isolated=initializeApp(firebaseConfig,`action-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0]}`);

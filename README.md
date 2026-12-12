@@ -15,6 +15,12 @@ The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Fi
 3. Choose **Save reading**. Both views subscribe to the same Firestore collection. The current plant details and totals refresh when a change arrives. An open edit form retains its draft and checks for conflicting saves.
 4. Choose **Download report** on the dashboard or admin page. The UTF-8 CSV includes the selected farm's entire current layout, including unrecorded positions and positions on other pages. Columns include date, bed, vertical, plant number, leaf count, growth status, health, moisture, tomato count, disease status, farm, plant ID and last update source. Dates use YYYY-MM-DD, falling back to the local calendar date of the last server update for older records. Unavailable values are empty. The report quotes text, escapes quotes and prefixes potential spreadsheet formulas. It represents the latest data for each position.
 
+### Same readings for a vertical
+
+Under **Farm layout & readings**, tap a plant for an individual edit, or choose **Same for all plants in V2** to apply shared readings to that vertical. The shared form starts empty. For example, entering 65 in moisture and confirming changes moisture on every position in V2, including other pages. Each plant keeps its own growth stage, leaf count and other omitted values. This is a one-time update. Individual plants can be edited again at any time. Camera scans and visitor submissions always target one plant.
+
+The confirmation lists the farm, vertical, count and values. Firestore transactions check the current layout and each reading timestamp, then merge the changes in groups of up to 100. A conflict stops the current group. Previously completed groups remain saved and the editor reports how many positions were updated.
+
 ## Run locally
 
 1. Use a recent browser and a static HTTP server. From the repository root, run the following if Python is installed.
