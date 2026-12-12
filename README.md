@@ -1,10 +1,17 @@
 # Canopy Relay
 
-[Sitelink](https://harikrishnan-web.github.io/The-Canopy-Relay/)
+[Dashboard](https://harikrishnan-web.github.io/The-Canopy-Relay/) · [Admin](https://harikrishnan-web.github.io/The-Canopy-Relay/admin.html) · [Image scan](https://harikrishnan-web.github.io/The-Canopy-Relay/scan.html) (when enabled)
 
 Canopy Relay monitors tomato plants in vertical farms. Open **`index.html`** to select a farm, inspect its layout, and see live readings. Open **`admin.html`** to register farms, resize layouts, edit plants, and control the public scanner. When an administrator enables public scanning, **`scan.html`** appears in navigation.
 
-The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Firebase Authentication identifies users, Cloud Firestore stores readings and enforces permissions, and a browser worker analyzes photos locally. GitHub Actions prepares the deployment artifact. Running the site requires neither a Node server nor a package install.
+The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Firebase Authentication identifies users, Cloud Firestore stores readings and enforces permissions, and the browser analyzes camera frames and photos locally. GitHub Actions prepares the deployment artifact. Running the site requires neither a Node server nor a package install.
+
+## Using the farm
+
+1. In **Admin**, sign in with the farm password. Enter the farm name and number of verticals. Use **Set each vertical** to give each one its own count, or **Same count for all** for a uniform layout. Switching from uniform to individual fills in a starting value. You can change the layout later.
+2. Tap any position, such as **V2-P50**, and enter just the health percentage or any combination of readings. The position supplies the vertical and plant numbers. Bed number, leaf count, observation date, stage, health, moisture, tomato count and disease status are editable. The date starts at the existing observation date or today. Change it when recording a new visit. Blank fields preserve stored values. Enter zero explicitly when appropriate.
+3. Choose **Save reading**. Both views subscribe to the same Firestore collection. The current plant details and totals refresh when a change arrives. An open edit form retains its draft and checks for conflicting saves.
+4. Choose **Download report** on the dashboard or admin page. The UTF-8 CSV includes the selected farm's entire current layout, including unrecorded positions and positions on other pages. Columns include date, bed, vertical, plant number, leaf count, growth status, health, moisture, tomato count, disease status, farm, plant ID and last update source. Dates use YYYY-MM-DD, falling back to the local calendar date of the last server update for older records. Unavailable values are empty. The report quotes text, escapes quotes and prefixes potential spreadsheet formulas. It represents the latest data for each position.
 
 ## Run locally
 
@@ -15,7 +22,7 @@ The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Fi
    ```
 
 2. Open [the dashboard](http://127.0.0.1:8000/index.html) or [administration](http://127.0.0.1:8000/admin.html). ES modules and the configuration fetch require an HTTP origin. The dashboard includes a labeled, read-only sample farm while live farms are unavailable.
-3. For live data on a fresh clone, create **`assets/runtime-config.json`** locally. Copy the web API key from Firebase **Project settings → Your apps → Web app**. Git ignores this file. In the original working copy it has already been created.
+3. For live data on a fresh clone, create **`assets/runtime-config.json`** locally. Copy the web API key from Firebase **Project settings → Your apps → Web app**. Git ignores this file.
 
    ```json
    {
@@ -52,7 +59,7 @@ The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Fi
 
 1. In the repository, open **Settings → Secrets and variables → Actions**. Add a **repository secret** named `FIREBASE_WEB_API_KEY`. Its value is the raw Firebase web key. Add the repository **variable** `APP_CHECK_SITE_KEY` when using App Check.
 2. Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**.
-3. Push to `main` or manually run **Deploy Canopy Relay to Pages** from the Actions tab. The package job stages all three HTML pages, browser modules, stylesheet, and icons, then writes `assets/runtime-config.json` from the deployment settings. A missing or malformed web key fails the package step. A separate deploy job receives Pages and OIDC permissions.
+3. Push to `main` or manually run **Deploy Canopy Relay to Pages** from the Actions tab. The package job runs the Node tests, then stages all three HTML pages, browser modules, stylesheet, and icons, then writes `assets/runtime-config.json` from the deployment settings. The build fetches four pinned Firebase browser modules and the Apache license, checks SHA-256 hashes, and rewrites the SDK imports in the staged files to use Pages. Local source checkouts import the same version from Google. A digest mismatch or missing or malformed web key fails the package step. A separate deploy job receives Pages and OIDC permissions.
 4. Use the deployment URL reported by GitHub. Asset paths are relative, so both a project subpath and a custom domain work. Pages deployment and Firestore rules deployment are separate operations. [GitHub Pages deployments](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 
 ## Data model and permissions
@@ -61,16 +68,16 @@ The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Fi
 | --- | --- | --- |
 | `admins/{uid}` | Existence identifies an administrator | Signed-in users can check their own record. Provisioning requires trusted access. |
 | `settings/scanner` | `enabled` boolean, global across farms | Public read, administrator write |
-| `farms/{farmId}` | `name` up to 70 characters, `location` up to 100, `schema: 2`, `isPublic: true`, `verticals` from 1–16, `perVertical` from 1–32 | Public farms are readable. Administrators create and update layouts. |
+| `farms/{farmId}` | `name` up to 70 characters, `location` up to 100, `schema: 2`, `isPublic: true`, positive integer `verticals` and `perVertical`, optional `counts` map keyed by vertical number | Public farms are readable. Administrators create and update layouts. |
 | `farms/{farmId}/plants/V{v}-P{p}` | One current observation per position | Readable with the parent farm. Administrators can write readings. The dedicated scan-submission identity can save a reading after fresh password authentication while scanning is enabled. |
 
-A reading contains integer `v` and `p` coordinates, a `stage` of `sapling`, `growing`, or `fruiting`, integer `health` and `moisture` percentages from 0–100, integer `count` from 0–9,999, and a nonempty `disease` description up to 80 characters. `source` is `manual` or `scan`; `updatedAt` is a Firestore server timestamp. Rules check field names, types, ranges, coordinates, document ID, source, and timestamp. Deletion uses a farm-specific approval and requires an authenticated administrator.
+A position stores integer coordinates `v` and `p`, the last source (`manual` or `scan`) and a server timestamp `updatedAt`. Optional fields are `date` (YYYY-MM-DD), `bed` (positive integer), `leaves` (nonnegative integer), `stage` (sapling, growing or fruiting), integer health and moisture percentages from 0 to 100, `count` from 0 to 9,999 tomatoes and `disease` (1–80 characters). A new document needs at least one detail besides the date. Rules validate coordinate bounds against the selected vertical, field names, types, value ranges, document ID, source and timestamp.
 
-New farms materialize their layout in the browser. Registering a 3 × 4 farm writes one farm document and displays 12 positions immediately. A plant document is created on its first save. Shrinking a layout hides outlying positions and removes them from metrics. Expanding restores earlier readings. Legacy public farms without layout dimensions appear read-only in one vertical. The reader prefers plant subcollection documents and falls back to an embedded array. Legacy kilogram values are not converted to fruit counts.
+A configured farm stores one document, with a separate reading document created on the first save for each position. For example, `verticals: 3`, `perVertical: 2`, and `counts: {"2":50,"3":1}` give 2, 50 and 1 positions respectively. Missing keys use the shared count. The editor validates positive whole numbers and safe integer totals. The limits are the browser's numeric precision, available memory and Firestore document capacity. The app shows up to 12 editable counts, 8 verticals and 36 plant cards per vertical at a time, with page controls. Totals include all active positions. Shrinking a layout hides outlying positions and excludes their readings from totals and reports. Expanding restores earlier data. Legacy public farms without layout dimensions appear read-only in one vertical. The reader prefers plant subcollection documents and falls back to an embedded array. Legacy kilogram values are not converted to fruit counts.
 
 ## Synchronization and calculations
 
-The Firebase SDK listens to public farms, the scanner setting, and the selected farm's plant subcollection. Switching farms releases the previous plant listener. Firestore transactions compare the reading's last timestamp to the version opened in the dialog. A concurrent edit requires reopening that plant before saving. Each save replaces the current reading. The application does not maintain a historical time series.
+The Firebase SDK listens to public farms, the scanner setting, and the selected farm's plant subcollection. Switching farms releases the previous plant listener. Firestore transactions compare the reading's last timestamp to the version opened in the dialog. A concurrent edit requires reopening that plant before saving. A save merges the supplied fields into the current reading. The application does not maintain a historical time series.
 
 | Dashboard value | Calculation over active positions |
 | --- | --- |
@@ -78,19 +85,27 @@ The Firebase SDK listens to public farms, the scanner setting, and the selected 
 | Farm status | Healthy at 80–100, Needs attention at 55–79, Critical below 55, Awaiting readings if health is missing everywhere |
 | Average moisture | Rounded mean of recorded moisture percentages |
 | Tomato yield | Sum of recorded visible fruit counts |
-| Plant positions | Verticals multiplied by plants per vertical for configured farms |
+| Plant positions | Sum of plant counts across all configured verticals |
 
 Each aggregate uses the available observations for that field. Zero counts as an observation. A dash means no values have been recorded. For example, health values of 90 and 70 plus an unrecorded position give a score of 80 across two observed plants.
 
-## Photo analysis and privacy
+## Live camera, photo analysis and privacy
 
-1. The dashboard shows an Image scan navigation link only after a server-confirmed enabled setting. Direct visits to the scanner also check this setting. A cached or pending setting keeps it hidden. Administrators can scan configured farms from their editor independently.
-2. Selecting a JPEG, PNG, or WebP up to 10 MiB starts a dedicated module worker. The worker decodes the photo, scales its longest edge to at most 768 pixels, and reads pixels through an offscreen canvas.
-3. The worker loads Transformers.js **3.7.2** from jsDelivr and **SmolVLM-500M-Instruct** weights from Hugging Face. It uses WebGPU, quantized vision and decoder weights, and deterministic decoding. A compatible GPU, sufficient memory, HTTPS or localhost, and network access for the first model download are required. [Model card](https://huggingface.co/HuggingFaceTB/SmolVLM-500M-Instruct)
-4. The model first checks for a tomato plant, then estimates stage, visible tomato count, symptoms, visual health, and surface wetness. Invalid numeric or stage answers leave fields incomplete. Public scans always open a review form. Choose a farm, vertical and plant, enter the submission password, then submit. Discarding or leaving saves nothing. Admin scans populate the plant editor.
-5. The file input is cleared after selection. Photos stay in memory, and the worker is terminated after analysis, failure, or dialog closure. The browser may cache model assets. Firestore receives only the observation and its metadata.
+The dashboard shows **Image scan** only after Firestore confirms that the administrator enabled public scanning. Direct visits also check the setting. A cached or pending setting keeps the public scanner hidden. Admins can scan inside the plant editor independently.
 
-Moisture from an image is an estimate of surface appearance. Use a sensor reading for substrate moisture. Occluded fruit affects counts, and visible symptoms alone cannot establish a disease diagnosis. There is no crop-specific accuracy benchmark. A visitor allowed to submit a scan can supply values satisfying the same rules; the static client cannot prove a reading came from the model.
+1. Open the Pages site over HTTPS. Choose **Start live camera** and allow video access. The camera requests the rear lens without audio. Frame one tomato plant with its leaves, fruit and soil in even light. The browser samples the preview about every 800 ms. **Use readings** stops the stream and opens the review form. **Stop camera**, navigating away, hiding the page or closing the editor releases the stream.
+2. **Choose photo** accepts JPEG, PNG, WebP and device-decodable HEIF/HEIC files up to 25 MiB. **Take photo** offers the device picker when live video is unavailable or denied. No app, package, GPU runtime or separate model installation is needed. An internet connection is required for Firebase.
+3. Check the readings and adjust estimates. The date defaults to today for a new scan. Enter the bed number if needed. On the public scanner select a farm, vertical and plant, then enter the submission password and choose **Submit reading**. The destination must be a configured position. The success link opens that plant. Discarding saves nothing. An admin reviews and saves directly from the plant editor.
+4. Frames are scaled to at most 480 pixels on the longest side using an in-memory canvas. Pixel buffers are cleared and the canvas is released after analysis. Photo input values are cleared, the image source is removed and temporary object URLs are revoked. The site stores no camera frames or photo files. Only confirmed readings and metadata are sent to Firebase. The phone controls any original file in its camera roll.
+
+### Interpreting the estimates
+
+- Green foliage, nearby yellow and brown patches and background brightness determine an approximate visual health percentage and symptom description. Low contrast and insufficient foliage trigger a retry. The scanner assumes one tomato plant and cannot establish a disease diagnosis.
+- A small RGB decision tree and color thresholds find candidate red and orange regions. Shape and nearby foliage filters produce a visible fruit count. Green or overlapping fruit can be missed. Detected fruit indicates fruiting. Otherwise foliage coverage below 9% indicates a sapling and higher coverage suggests a growing plant. Framing affects these estimates.
+- Leaf counts use separate patches of foliage after removing thin connections. Crowded leaves can merge, and one compound leaf can appear as several. Ambiguous dense foliage leaves the field open. Check the count manually.
+- Surface brightness of soil-colored areas in the lower center is a rough proxy for moisture. Poor visibility leaves it empty. Prefer a sensor reading. No accuracy guarantee applies to these estimates. Password-authorized visitors may edit their results, and the database cannot establish that a measurement came from an image.
+
+The decision tree in `assets/tree.js` was trained on 32 annotated images from Akshay K. Burusa's [Tomato Greenhouse Dataset](https://github.com/akshaykburusa/tomato_greenhouse_dataset) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The model uses color features derived from the annotations. Training photos are excluded from the site.
 
 ## Source map and interface
 
@@ -98,29 +113,34 @@ Moisture from an image is an estimate of surface appearance. Use a sensor readin
 | --- | --- |
 | `index.html`, `admin.html`, `scan.html` | Dashboard and authenticated management interface, including plant dialogs |
 | `assets/dashboard.js`, `assets/admin.js` | Dashboard summaries and farm selection; account state, admin forms and scanner settings |
-| `assets/ui.js` | Shared workspace, listeners, plant inspection, worker lifecycle, form validation and saves |
+| `assets/ui.js` | Shared workspace, listeners, plant inspection, paging, form validation and saves |
 | `assets/cloud.js`, `assets/config.js` | Firebase SDK 11.10.0 initialization, runtime config, optional App Check, subscriptions and transactions |
 | `assets/model.js` | Stage definitions, validation, legacy normalization, virtual layout, metrics and sample data |
 | `assets/art.js`, `assets/icons.svg` | Crop renderer registry, animated tomato illustrations, rack illustration and interface icons |
-| `assets/vision.js` | On-device image decoding, inference and result parsing |
+| `assets/camera.js`, `assets/photo.js`, `assets/vision.js`, `assets/tree.js` | Camera lifecycle, decoding, frame analysis and fruit color classifier |
+| `assets/scan.js`, `assets/report.js` | Protected public review and submission, full-farm CSV export |
+| `scripts/stage-sdk.mjs`, `tests/*.test.mjs` | Build-time SDK packaging and dependency-free tests |
 | `assets/styles.css` | Adaptive grids, typography, status colors, touch controls, dialogs and reduced-motion styling |
 | `firebase.json`, `firestore.rules` | Firebase CLI rules target and server-enforced access policy |
 | `.github/workflows/static.yml`, `.gitignore` | Pages packaging and deployment, local runtime config exclusion |
 
-Plant cards reflow with their available width. Summary cards use four columns on wider screens and two on smaller screens. Admin forms stack on phones, dialogs scroll within the viewport, and plant animation follows the user's reduced-motion preference. Tomato artwork changes with stage and low health. The illustrated tomatoes symbolize fruiting; the numeric reading gives the actual reported count. To introduce another crop, add its renderer to `art.js` and extend the schema, rules, forms, and inference prompts together.
+Plant cards reflow with their available width. Summary cards use four columns on wider screens and two on smaller screens. Admin forms stack on phones, dialogs scroll within the viewport, and plant animation follows the user's reduced-motion preference. Tomato artwork changes with stage and low health. The illustrated tomatoes symbolize fruiting; the numeric reading gives the actual reported count. To introduce another crop, add its renderer to `art.js` and extend the schema, rules, forms, and image analysis together.
 
 ## Verify a deployment
 
+Contributors can run `node --test` with Node 22.7 or newer from the project root. The tests cover camera review and cancellation, mixed layouts, partial updates, farm totals and CSV contents. Browser users need no development tools.
+
 | Check | Expected result |
 | --- | --- |
-| Open both pages on a phone and desktop | Navigation, fields, plant cards and dialog buttons fit the available width |
-| Register a 2 × 3 farm and record V2-P3 | Six positions appear. A second browser receives the new reading. |
+| Open all three pages on a phone and desktop | Navigation, fields, plant cards and dialog buttons fit the available width |
+| Register counts 2, 50 and 1, then record health alone at V2-P50 | The report has 53 positions. A second browser receives the new reading. |
 | Record zero fruit and leave another position unrecorded | Zero displays as a value. Missing data displays as a dash. |
 | Toggle the public scanner, then sign out | The dashboard follows the toggle. Farm management still requires an admin. |
 | Open the same plant in two sessions and save different edits | The stale editor receives a conflict message. |
 | Verify App Check before enforcement | Production reads and admin writes register valid tokens. |
 
-**Troubleshooting.** A missing runtime config usually means a fresh clone lacks the local JSON or Pages is publishing a branch instead of the Actions artifact. For key or referrer errors, check the project, API allowlist and actual hostname. For permission errors, check deployed rules, role UID and App Check metrics. A signed-in account without an admin document cannot manage farms. If only photo processing fails, check WebGPU support, model download access, file type and device memory. Manual entry remains available to administrators.
+**Troubleshooting.** A missing runtime config usually means a fresh clone lacks the local JSON or Pages is publishing a branch instead of the Actions artifact. For key or referrer errors, check the project, API allowlist and actual hostname. For permission errors, check deployed rules, role UID and App Check metrics. A signed-in account without an admin document cannot manage farms. If only photo processing fails, check HTTPS, camera permissions, the browser's image format support and device memory. Try opening the link directly in Safari or Chrome if an embedded browser blocks the camera. Manual entry remains available to administrators.
+
 ## Submission and deletion credentials
 
 Firebase Authentication manages two additional password accounts. The scanner signs in as `scan-submit@the-leaf-doctor.firebaseapp.com` using the password entered on submission. The deletion confirmation uses `farm-removal@the-leaf-doctor.firebaseapp.com`. Secondary sessions are memory-only and isolated from the administrator session. Firestore rules bind each permission to its provisioned UID and require a password sign-in within two minutes. For a different Firebase project, create those accounts and substitute their UIDs in the rules. Rotate passwords for the existing accounts in Firebase. Passwords do not belong in GitHub Actions or the Pages bundle.

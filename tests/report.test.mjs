@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validReading, readFields} from '../assets/model.js';
+import {reportRows, farmCSV} from '../assets/report.js';
+
+test('a partial save keeps zero and omits blank fields', () => {
+  const form = {elements:new Proxy({}, {get:(_,key) => ({value:key==='health'?'0':''})})};
+  assert.deepEqual(readFields(form),{health:0});
+  assert.ok(validReading({health:92}));
+  assert.ok(validReading({leaves:0,bed:2}));
+  assert.equal(validReading({date:'2026-12-01'}),false);
+  assert.equal(validReading({health:101}),false);
+  assert.equal(validReading({leaves:-1}),false);
+});
+
+test('reports include all positions across pages, quote text and preserve blanks',async () => {
+  const farm = {name:'=farm',verticals:3,perVertical:1,counts:{1:2,2:50}};
+  const docs = [{id:'V2-P50',date:'2026-11-01',bed:7,leaves:0,stage:'growing',disease:'A, "B"'},
+    {id:'V3-P2',health:99}];
+  const rows=[...reportRows(farm,docs)];
+  assert.equal(rows.length,54);
+  assert.deepEqual(rows[52].slice(0,6),['2026-11-01',7,2,50,0,'growing']);
+  assert.equal(rows[53][11],'V3-P1');
+  const csv=await (await farmCSV(farm,docs)).text();
+  assert.ok(csv.includes('"A, ""B"""'));
+  assert.ok(csv.includes("'=farm"));
+  assert.ok(!csv.includes('V3-P2'));
+  assert.ok(!csv.includes('undefined'));
+});

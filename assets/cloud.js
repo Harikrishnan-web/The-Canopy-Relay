@@ -1,7 +1,7 @@
 import {firebaseConfig,appCheckSiteKey} from './config.js';
 import {initializeApp,deleteApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth,signInWithEmailAndPassword,initializeAuth,inMemoryPersistence,signOut,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import {getFirestore,collection,doc,query,where,onSnapshot,deleteDoc,getDocsFromServer,limit,writeBatch,getDocFromServer,setDoc,addDoc,updateDoc,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import {getFirestore,collection,doc,query,where,onSnapshot,deleteField,deleteDoc,getDocsFromServer,limit,writeBatch,getDocFromServer,setDoc,addDoc,updateDoc,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 const app=initializeApp(firebaseConfig);
 if (appCheckSiteKey) {
   const {initializeAppCheck, ReCaptchaEnterpriseProvider} = await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app-check.js');
@@ -20,8 +20,14 @@ export const readings=(id,fn,fail)=>onSnapshot(collection(db,'farms',id,'plants'
 const settings=doc(db,'settings','scanner');
 export const toggleChanges=(fn,fail)=>onSnapshot(settings,{includeMetadataChanges:true},s=>fn(!s.metadata.fromCache&&!s.metadata.hasPendingWrites&&s.data()?.enabled===true),fail);
 export const toggle=enabled=>setDoc(settings,{enabled});
-export const createFarm=(name,location,verticals,perVertical)=>addDoc(collection(db,'farms'),{name,location,verticals,perVertical,isPublic:true,schema:2});
-export const resize=(id,verticals,perVertical)=>updateDoc(doc(db,'farms',id),{verticals,perVertical});
+export function createFarm(name,location,verticals,perVertical,counts) {
+  const data = {name,location,verticals,perVertical,isPublic:true,schema:2};
+  if (counts) data.counts = counts;
+  return addDoc(collection(db,'farms'),data);
+}
+export function resize(id,verticals,perVertical,counts) {
+  return updateDoc(doc(db,'farms',id),{verticals,perVertical,counts:counts ?? deleteField()});
+}
 export async function save(id,key,data,source,previous){
  return saveReading(db,id,key,data,source,previous);
 }
@@ -32,11 +38,11 @@ async function saveReading(database,id,key,data,source,previous){
    const snap=await tx.get(ref);
    const current=snap.data()?.updatedAt;
    if(current ? !previous || !current.isEqual(previous) : !!previous)throw Error('This reading changed. Reopen the plant to use the latest values.');
-   tx.set(ref,{...data,v,p,source,updatedAt:serverTimestamp()});
+   tx.set(ref,{...data,v,p,source,updatedAt:serverTimestamp()},{merge:true});
  });
 }
 async function withPassword(email,password,operation) {
-  const isolated=initializeApp(firebaseConfig,crypto.randomUUID());
+  const isolated=initializeApp(firebaseConfig,`action-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0]}`);
   try {
     if(appCheckSiteKey){
       const {initializeAppCheck,ReCaptchaEnterpriseProvider}=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app-check.js');

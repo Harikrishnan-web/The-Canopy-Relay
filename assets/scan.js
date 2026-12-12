@@ -1,26 +1,28 @@
-import {analyzePhoto} from './photo.js';
-import {validReading,slot} from './model.js';
+import {setupCamera} from './camera.js';
+import {readFields,readingKeys,localDate,validReading,slot,plantCount} from './model.js';
 const $=id=>document.getElementById(id);
-const form=$('review'), keys=['stage','health','moisture','count','disease'];
-let service, farms=[], enabled=false, scan, stopFarms=()=>{}, revision=0, version, ready=false, saving=false;
+const form=$('review'), keys=readingKeys;
+let service, farms=[], enabled=false, stopFarms=()=>{}, revision=0, version, ready=false, saving=false;
 function options(select,choices,placeholder){
   const old=select.value;
   select.replaceChildren(new Option(placeholder,''),...choices.map(([name,value])=>new Option(name,value)));
   if(choices.some(([,value])=>value===old))select.value=old;
 }
 function reset(){
-  scan?.abort();scan=null;revision++;ready=false;version=undefined;
-  form.reset();form.hidden=true;$('photo').value='';$('scanState').textContent='';
+  camera.stop();revision++;ready=false;version=undefined;
+  form.reset();form.hidden=true;
 }
 function buttons(){
   $('submitScan').disabled=saving||!ready||!enabled;
-  for(const id of ['farm','vertical','plant','photo','discard'])$(id).disabled=saving;
+  for(const id of ['farm','vertical','plant','discard'])$(id).disabled=saving;
+  $('capture').hidden=saving;
+  if (saving) camera.stop();
 }
 async function selectPlant(){
   const ticket=++revision;ready=false;buttons();
-  if(!$('farm').value||!$('vertical').value||!$('plant').value)return;
+  if(!$('farm').value||!$('vertical').checkValidity()||!$('plant').checkValidity())return;
   try{
-    const p=await service.readSlot($('farm').value,slot($('vertical').value,$('plant').value));
+    const p=await service.readSlot($('farm').value,slot(Number($('vertical').value),Number($('plant').value)));
     if(ticket!==revision)return;
     version=p?.updatedAt;ready=true;buttons();
   }catch(err){if(ticket===revision)$('saveState').textContent=err.message;}
@@ -28,16 +30,33 @@ async function selectPlant(){
 function selectVertical(clear=false){
   if(clear)$('plant').value='';
   const f=farms.find(f=>f.id===$('farm').value);
-  const choices=f&&$('vertical').value?Array.from({length:f.perVertical},(_,i)=>[slot($('vertical').value,i+1),String(i+1)]):[];
-  options($('plant'),choices,'Choose a plant');selectPlant();
+  const size=f && $('vertical').value ? plantCount(f,Number($('vertical').value)) : 0;
+  positionPicker('plant',size,'Choose a plant',n=>slot($('vertical').value,n));
+  selectPlant();
 }
 function selectFarm(clear=false){
   if(clear)$('vertical').value='';
   const f=farms.find(f=>f.id===$('farm').value);
-  options($('vertical'),f?Array.from({length:f.verticals},(_,i)=>['Vertical '+(i+1),String(i+1)]):[],'Choose a vertical');
+  positionPicker('vertical',f?.verticals || 0,'Choose a vertical',n=>'Vertical '+n);
   selectVertical(clear);
 }
-$('farm').onchange=()=>selectFarm(true);$('vertical').onchange=()=>selectVertical(true);$('plant').onchange=selectPlant;
+// Large farms use numeric entry to avoid creating thousands of mobile menu items.
+function positionPicker(id, size, placeholder, label) {
+  const old=$(id);
+  const field=document.createElement(size>500?'input':'select');
+  field.id=id;field.required=true;field.disabled=saving;
+  if(size>500){
+    field.type='number';field.min='1';field.max=String(size);field.inputMode='numeric';
+    field.placeholder='1–'+size;
+  } else {
+    options(field, Array.from({length:size},(_,i)=>[label(i+1),String(i+1)]),placeholder);
+  }
+  if(Number(old.value)>0 && Number(old.value)<=size)field.value=old.value;
+  field.onchange=id==='vertical'?()=>selectVertical(true):selectPlant;
+  if(size>500)field.oninput=()=>{revision++;ready=false;buttons();if(id==='vertical')selectVertical(true);else selectPlant();};
+  old.replaceWith(field);
+}
+$('farm').onchange=()=>selectFarm(true);
 function gate(value){
   $('scanPanel').hidden=!value;$('scanLink').hidden=!value;$('gate').textContent=value?'':'Image scanning is currently unavailable.';
   if(value===enabled)return;
@@ -47,31 +66,31 @@ function gate(value){
     selectFarm();
   },err=>{farms=[];options($('farm'),[],'Farms unavailable');selectFarm();$('saveState').textContent=err.message;});
 }
-$('photo').onchange=async e=>{
-  const file=e.target.files[0];if(!file||!enabled)return;
-  reset();$('saveState').textContent='';
-  const current=scan=new AbortController();
-  try{
-    const data=await analyzePhoto(file,{signal:current.signal,onStatus:s=>$('scanState').textContent=s});
-    if(current!==scan||!enabled)return;
-    for(const key of keys)form.elements[key].value=data[key]??'';
-    form.hidden=false;selectFarm(true);$('scanState').textContent='Photo analyzed. Review the estimates and fill any missing values.';
-  }catch(err){if(current===scan)$('scanState').textContent=err.message;}
-};
+const camera=setupCamera($('capture'), data=>{
+  if(!enabled||saving)return;
+  form.reset();$('saveState').textContent='';
+  for(const key of keys)form.elements[key].value=data[key]??'';
+  form.elements.date.value=localDate();
+  form.hidden=false;
+  selectFarm(true);
+  if(!farms.length)$('saveState').textContent='Register a farm in Admin before saving.';
+  $('reviewTitle').focus();
+});
 $('discard').onclick=()=>{reset();$('saveState').textContent='Scan discarded.';};
 form.onsubmit=async e=>{
   e.preventDefault();if(!ready||saving||!enabled||form.hidden)return;
-  const data=Object.fromEntries(keys.map(k=>[k,form.elements[k].value.trim()]));
-  for(const k of ['health','count','moisture'])data[k]=Number(data[k]);
-  if(!validReading(data)){$('saveState').textContent='Complete all five readings before submitting.';return;}
-  const id=$('farm').value,key=slot($('vertical').value,$('plant').value),password=$('password').value;
+  const data=readFields(form);
+  if(!validReading(data)){$('saveState').textContent='Enter at least one valid reading.';return;}
+  const id=$('farm').value,key=slot(Number($('vertical').value),Number($('plant').value)),password=$('password').value;
   const name=farms.find(f=>f.id===id)?.name||'farm';
   $('password').value='';saving=true;buttons();$('saveState').textContent='Submitting reading…';
-  try{await service.submitScan(id,key,data,password,version);reset();$('saveState').textContent='Saved '+key+' in '+name+'.';}
+  try{await service.submitScan(id,key,data,password,version);reset();$('saveState').textContent='Saved '+key+' in '+name+'. ';
+    const link=document.createElement('a');link.href='./index.html?farm='+encodeURIComponent(id)+'&plant='+key;
+    link.textContent='View updated plant';$('saveState').append(link);$('saveState').focus();}
   catch(err){$('saveState').textContent=err.code==='auth/invalid-credential'?'Incorrect submission password.':err.message;
     if(err.message.includes('This reading changed')){ready=false;$('plant').value='';$('saveState').textContent='This plant changed. Select its position again to confirm the destination.';}}
   finally{saving=false;buttons();}
 };
-window.addEventListener('pagehide',()=>scan?.abort());
+
 try{service=await import('./cloud.js');service.toggleChanges(gate,()=>gate(false));}
 catch{gate(false);}

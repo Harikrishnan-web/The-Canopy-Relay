@@ -1,23 +1,68 @@
 export const stages = ['sapling', 'growing', 'fruiting'];
 export const blank = {stage:null, health:null, moisture:null, count:null, disease:null};
 export const slot = (v,p) => `V${v}-P${p}`;
+export function plantCount(farm, vertical) {
+  const count = farm.counts?.[vertical] ?? farm.perVertical;
+  return Number.isSafeInteger(count) && count > 0 ? count : 0;
+}
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const display = (n,unit='') => Number.isFinite(n) ? n+unit : '—';
-export function validReading(p) {
-  return stages.includes(p.stage) && [p.health,p.moisture].every(n=>Number.isInteger(n)&&n>=0&&n<=100) &&
-    Number.isInteger(p.count)&&p.count>=0&&p.count<=9999 && typeof p.disease==='string'&&p.disease.trim().length>0&&p.disease.length<=80;
+export const readingKeys = ['stage','health','moisture','count','disease','leaves','bed','date'];
+export function localDate(date = new Date()) {
+  return new Date(date.getTime() - date.getTimezoneOffset()*60000).toISOString().slice(0,10);
 }
-export function layout(farm, docs) {
+export function observationDate(p) {
+  return p.date || (p.updatedAt?.toDate ? localDate(p.updatedAt.toDate()) : '');
+}
+export function readFields(form) {
+  const data = {};
+  for (const key of readingKeys) {
+    const value = form.elements[key].value.trim();
+    if (value) data[key] = ['stage','disease','date'].includes(key) ? value : Number(value);
+  }
+  return data;
+}
+export function validReading(p) {
+  const whole = n => Number.isSafeInteger(n) && n >= 0;
+  return readingKeys.some(key => key !== 'date' && p[key] != null) &&
+    (p.stage == null || stages.includes(p.stage)) &&
+    [p.health,p.moisture].every(n=> n == null || (whole(n) && n <= 100)) &&
+    (p.count == null || (whole(p.count) && p.count <= 9999)) &&
+    (p.leaves == null || whole(p.leaves)) && (p.bed == null || (whole(p.bed) && p.bed > 0)) &&
+    (p.date == null || /^\d{4}-\d{2}-\d{2}$/.test(p.date)) &&
+    (p.disease == null || (typeof p.disease==='string' && p.disease.trim().length>0 && p.disease.length<=80));
+}
+export function positionInFarm(farm, key) {
+  const match = /^V([1-9]\d*)-P([1-9]\d*)$/.exec(key);
+  if (!match) return false;
+  const v=Number(match[1]), p=Number(match[2]);
+  return v <= farm.verticals && p <= plantCount(farm,v);
+}
+
+// Calculate totals from the dimensions and recorded positions, independent of the visible page.
+export function farmMetrics(farm, docs) {
+  if (!farm.verticals) return metrics(layout(farm,docs));
+  const result = metrics([docs.filter(p=>positionInFarm(farm,p.id))]);
+  const overrides = Object.entries(farm.counts || {}).filter(([v])=>Number(v)>=1 && Number(v)<=farm.verticals);
+  result.total = (farm.verticals-overrides.length)*farm.perVertical +
+    overrides.reduce((sum,[v])=>sum+plantCount(farm,v),0);
+  return result;
+}
+export function layout(farm, docs, first=1, limit=farm.verticals, starts=new Map(), pageSize=Infinity) {
   if (!farm.verticals) {
     const rows = docs.length ? docs : farm.plants || [];
     return [rows.map((p,i)=>({...blank,...p,id:slot(1,i+1),species:p.species||'plant',
       stage:({seedling:'sapling','harvest ready':'fruiting'})[p.growthStage?.toLowerCase()]||p.growthStage?.toLowerCase()||null}))];
   }
   const readings=new Map(docs.map(p=>[p.id,p]));
-  return Array.from({length:farm.verticals},(_,v)=>Array.from({length:farm.perVertical},(_,p)=>{
-    const id=slot(v+1,p+1);
-    return {...blank,species:'tomato',...readings.get(id),id};
-  }));
+  return Array.from({length:Math.min(limit,farm.verticals-first+1)},(_,i)=>{
+    const v=first+i, start=starts.get(v) || 1;
+    const size=Math.min(pageSize,plantCount(farm,v)-start+1);
+    return Array.from({length:size},(_,j)=>{
+      const id=slot(v,start+j);
+      return {...blank,species:'tomato',...readings.get(id),id};
+    });
+  });
 }
 export function metrics(rows) {
   const plants=rows.flat(), values=key=>plants.map(p=>p[key]).filter(Number.isFinite);

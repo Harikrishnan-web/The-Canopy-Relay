@@ -16,11 +16,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Test camera, readings, reports and layout
+        run: node --test
       - name: Stage the application pages and their browser assets
         run: |
           mkdir -p "$RUNNER_TEMP/site/assets"
           cp index.html admin.html scan.html "$RUNNER_TEMP/site/"
           cp assets/*.js assets/icons.svg assets/styles.css "$RUNNER_TEMP/site/assets/"
+          node scripts/stage-sdk.mjs "$RUNNER_TEMP/site/assets"
       - name: Write browser runtime configuration
         env:
           FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}

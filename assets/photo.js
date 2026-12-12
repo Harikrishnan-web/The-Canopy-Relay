@@ -1,23 +1,67 @@
-export function analyzePhoto(file,{signal,onStatus}){
-  if(!file || file.size > 10*1024*1024 || !['image/png','image/jpeg','image/webp'].includes(file.type))
-    return Promise.reject(Error('Choose a JPEG, PNG or WebP photo up to 10 MB.'));
-  return new Promise((resolve,reject)=>{
-    signal.throwIfAborted();
-    const worker=new Worker(new URL('./vision.js',import.meta.url),{type:'module'});
-    function finish(callback,value){
-      signal.removeEventListener('abort',abort);
-      worker.terminate();
-      callback(value);
-    }
-    function abort(){finish(reject,new DOMException('Scan cancelled','AbortError'));}
-    signal.addEventListener('abort',abort,{once:true});
-    worker.onerror=()=>finish(reject,Error('Could not load the vision model. Check the connection and WebGPU support.'));
-    worker.onmessage=({data})=>{
-      if(data.status)onStatus(data.status);
-      else if(data.error)finish(reject,Error(data.error));
-      else finish(resolve,data.reading);
-    };
-    onStatus('Loading the on-device model. The first download may take a few minutes.');
-    worker.postMessage(file);
-  });
+import {analyzePixels} from './vision.js';
+
+const maxBytes = 25 * 1024 * 1024;
+const allowedTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
+const cancelled = () => new DOMException('Scan cancelled', 'AbortError');
+
+// Use an ordinary canvas so the same path works on mobile browsers without WebGPU,
+// OffscreenCanvas or a hardware-accelerated image decoder.
+export function analyzeFrame(source, {signal, onStatus} = {}) {
+  if (signal?.aborted) throw cancelled();
+  const width = source.videoWidth || source.naturalWidth || source.width;
+  const height = source.videoHeight || source.naturalHeight || source.height;
+  if (!width || !height) throw Error('Wait for the camera preview, then try again.');
+
+  const scale = Math.min(1, 480 / Math.max(width, height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  let pixels;
+  try {
+    const context = canvas.getContext('2d', {willReadFrequently: true});
+    if (!context) throw Error('Unable to read the image. Try a smaller photo.');
+    context.drawImage(source, 0, 0, canvas.width, canvas.height);
+    pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    onStatus?.('Checking foliage, visible fruit and soil on this device…');
+    if (signal?.aborted) throw cancelled();
+    return analyzePixels(pixels);
+  } finally {
+    pixels?.data.fill(0);
+    canvas.width = canvas.height = 0;
+  }
+}
+
+export async function analyzePhoto(file, {signal, onStatus} = {}) {
+  if (signal?.aborted) throw cancelled();
+  if (!file?.size || file.size > maxBytes || (file.type && !allowedTypes.has(file.type.toLowerCase()))) {
+    throw Error('Choose a JPEG, PNG, WebP or supported HEIC photo up to 25 MB.');
+  }
+  onStatus?.('Reading the photo on this device…');
+  const image = new Image();
+  image.decoding = 'async';
+  const url = URL.createObjectURL(file);
+  let abort;
+  try {
+    await new Promise((resolve, reject) => {
+      abort = () => reject(cancelled());
+      if (signal?.aborted) return abort();
+      signal?.addEventListener('abort', abort, {once: true});
+      image.onload = resolve;
+      image.onerror = () => reject(Error('This browser could not open the photo. Try a JPEG or take a new photo.'));
+      image.src = url;
+    });
+    return analyzeFrame(image, {signal, onStatus});
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    image.onload = image.onerror = null;
+    image.removeAttribute('src');
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function scanGuidance(reading) {
+  const water = reading.moisture == null
+    ? 'Soil was unclear. Add measured moisture if available.'
+    : 'Moisture is a rough estimate from soil color. Check against a sensor.';
+  return 'Check the stage, visible leaf count and red tomatoes. Overlap and green fruit can cause undercounts. ' + water;
 }

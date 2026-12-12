@@ -137,3 +137,45 @@ dt { font-size: .85rem; color: var(--muted) } dd { margin: .15rem 0; font-weight
 #deleteArea summary { cursor: pointer; font-weight: 650; color: #813d2c }
 #removeFarm { max-width: 30rem; margin-top: 1rem }
 .danger { background: #823d2d; color: white }
+.capture-actions, .camera-actions, .count-pages, .page-controls {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; margin-block:.8rem;
+}
+.capture-actions .primary, .camera-actions .primary { margin:0 }
+.capture-actions button, .camera-actions button { flex:1 1 auto }
+.viewfinder { background:#112e25; border-radius:1rem; padding:.7rem; color:#f5f9ee }
+.viewfinder video { display:block; background:#081d16; border-radius:.65rem; width:100%; max-height:46vh; object-fit:contain }
+.viewfinder .primary { background:#d3ef9c; color:#183d2c }
+.live-values { display:flex; flex-wrap:wrap; gap:.75rem 1.25rem; margin-block:.5rem; padding:.25rem }
+.live-values dt { color:#cfe1d1 }
+.live-values dd { font-variant-numeric:tabular-nums; text-transform:capitalize }
+.scan-feedback:empty, #gate:empty { display:none }
+#scanPanel .privacy { font-size:.86rem }
+#review, #reading { border-top:1px solid var(--line); margin-top:1.2rem; padding-top:.5rem }
+#saveState:not(:empty) { background:#e8f0e1; border-radius:.55rem; padding:1rem; color:#1b482d }
+#saveState a { color:inherit; font-weight:650 }
+.formgrid > *, .layout-settings, .admin-grid > * { min-width:0 }
+.count-pages, .page-controls { justify-content:space-between }
+.page-controls { padding-inline:1rem; font-size:.9rem }
+.page-controls input { width:6rem; min-height:44px }
+.page-controls label { display:flex; align-items:center; gap:.5rem }
+.vertical-counts { gap:.35rem .9rem }
+.vertical-counts label { margin-block:.3rem }
+#review h2:first-child { margin-top:.8rem }
+#reviewTitle:focus { outline:none }
+@media (max-width:37rem) {
+  .top { justify-content:center }
+  .top nav { max-width:100%; flex-wrap:wrap; justify-content:center }
+  #scanPanel { padding:1rem }
+  #scanPanel .formgrid { grid-template-columns:1fr; gap:0 }
+  #review button { width:100%; margin-top:.6rem }
+  .capture-actions button { width:100% }
+}
+.field-note { font-size:.9rem; margin:.8rem 0; color:var(--muted) }
+input[type=date] { min-width:0; max-width:100%; appearance:none }
+#report { margin-block:.65rem }
+.plant-stats { flex-wrap:wrap; row-gap:.2rem }
+@media(max-width:37rem) {
+  #report { width:100% }
+  #reading .formgrid { grid-template-columns:1fr; gap:0 }
+  input, select { font-size:1rem }
+}
