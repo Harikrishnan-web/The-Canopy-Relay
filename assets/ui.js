@@ -1,6 +1,6 @@
 import {downloadReport} from './report.js';
 import {setupCamera} from './camera.js';
-import {readingKeys,readFields,localDate,observationDate,layout,plantCount,positionInFarm,display,escape,validReading,sampleFarm,sampleDocs} from './model.js';
+import {bedFor,readingKeys,readFields,localDate,observationDate,layout,plantCount,positionInFarm,display,escape,validReading,sampleFarm,sampleDocs} from './model.js';
 import {plantArt} from './art.js';
 export const $=id=>document.getElementById(id);
 export const icon=n=>`<svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#${n}"/></svg>`;
@@ -49,7 +49,7 @@ export function workspace({admin=false,onRender,onError}){
    const lanes=rows.map((row,i)=>{
      const v=first+i, count=farm.verticals?plantCount(farm,v):row.length;
      return `<article class="lane" data-vertical="${v}">
-       <div class="rack-head"><h3>${icon('rack')}Vertical ${String(v).padStart(2,'0')}</h3><small>${count} plants</small></div>
+       <div class="rack-head"><h3>${icon('rack')}Bed ${bedFor(v)} · Vertical ${String(v).padStart(2,'0')}</h3><small>${count} ${count===1?'plant':'plants'}</small></div>
        ${farm.verticals?pageBar('Plant',starts.get(v)||1,count,plantPageSize,v):''}
        <div class="plants">${row.map(plantCard).join('')}</div>
      </article>`;

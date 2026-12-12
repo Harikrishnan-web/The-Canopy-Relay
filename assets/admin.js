@@ -1,3 +1,4 @@
+import {bedFor} from './model.js';
 import {$,cloud,workspace} from './ui.js';
 import {rackArt} from './art.js';
 $('loginArt').innerHTML=rackArt();
@@ -28,9 +29,10 @@ function layoutEditor(form) {
     const end = Math.min(size, start + pageSize - 1);
     for (let v = start; v <= end; v++) {
       const label = document.createElement('label');
-      label.textContent = 'Vertical ' + v + ' plants';
+      label.textContent = 'Bed ' + bedFor(v) + ' · V' + v + ' plants';
       const field = document.createElement('input');
       field.type = 'number';
+      field.setAttribute('aria-label', 'Vertical ' + v + ' plants');
       field.inputMode = 'numeric';
       field.min = '1';
       field.step = '1';

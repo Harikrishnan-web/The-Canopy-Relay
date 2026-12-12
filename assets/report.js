@@ -1,4 +1,4 @@
-import {layout, localDate, observationDate, plantCount, slot} from './model.js';
+import {bedFor, layout, localDate, observationDate, plantCount, slot} from './model.js';
 
 function cell(value) {
   let text = String(value ?? '');
@@ -16,7 +16,7 @@ export function* reportRows(farm, docs) {
     const size = legacy ? legacy.length : plantCount(farm,v);
     for (let n = 1; n <= size; n++) {
       const id = slot(v,n), p = records.get(id) || {};
-      yield [observationDate(p), p.bed, v, n, p.leaves, p.stage, p.health, p.moisture,
+      yield [observationDate(p), p.bed ?? bedFor(v), v, n, p.leaves, p.stage, p.health, p.moisture,
         p.count, p.disease, farm.name, id, p.source];
     }
   }

@@ -8,6 +8,8 @@ The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Fi
 
 ## Using the farm
 
+**Each bed has 2 verticals.** Bed 1 contains V1 and V2, Bed 2 contains V3 and V4, and the sequence continues. The default bed number is the vertical number divided by two and rounded up. If the total is odd, only the first vertical of the last bed is configured. The dashboard, editor, scanner and CSV use this numbering. A bed number recorded for an individual plant takes precedence in its details and report.
+
 1. In **Admin**, sign in with the farm password. Enter the farm name and number of verticals. Use **Set each vertical** to give each one its own count, or **Same count for all** for a uniform layout. Switching from uniform to individual fills in a starting value. You can change the layout later.
 2. Tap any position, such as **V2-P50**, and enter just the health percentage or any combination of readings. The position supplies the vertical and plant numbers. Bed number, leaf count, observation date, stage, health, moisture, tomato count and disease status are editable. The date starts at the existing observation date or today. Change it when recording a new visit. Blank fields preserve stored values. Enter zero explicitly when appropriate.
 3. Choose **Save reading**. Both views subscribe to the same Firestore collection. The current plant details and totals refresh when a change arrives. An open edit form retains its draft and checks for conflicting saves.

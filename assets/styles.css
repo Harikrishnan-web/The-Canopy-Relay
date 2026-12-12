@@ -179,3 +179,5 @@ input[type=date] { min-width:0; max-width:100%; appearance:none }
   #reading .formgrid { grid-template-columns:1fr; gap:0 }
   input, select { font-size:1rem }
 }
+.bed-note { margin:.55rem 0; font-size:.95rem; color:var(--muted) }
+.rack-head h3 { flex-wrap:wrap; overflow-wrap:anywhere }

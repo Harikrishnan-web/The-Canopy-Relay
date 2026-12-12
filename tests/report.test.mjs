@@ -21,6 +21,9 @@ test('reports include all positions across pages, quote text and preserve blanks
   assert.equal(rows.length,54);
   assert.deepEqual(rows[52].slice(0,6),['2026-11-01',7,2,50,0,'growing']);
   assert.equal(rows[53][11],'V3-P1');
+  assert.equal(rows[1][1],1);
+  assert.equal(rows[51][1],1);
+  assert.equal(rows[53][1],2);
   const csv=await (await farmCSV(farm,docs)).text();
   assert.ok(csv.includes('"A, ""B"""'));
   assert.ok(csv.includes("'=farm"));

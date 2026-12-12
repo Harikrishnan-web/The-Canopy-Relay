@@ -3,6 +3,7 @@
 <header><div class="top"><a class="brand" href="./index.html"><svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#logo"/></svg>Canopy Relay</a><nav aria-label="Main navigation"><a  href="./index.html"><svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#grid"/></svg>Overview</a><a aria-current="page" href="./admin.html"><svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#sliders"/></svg>Admin</a><a id="scanLink" href="./scan.html" hidden>Image scan</a></nav></div></header><main><div class="page-head"><div><h1>Administration</h1></div></div><p id="notice" role="status">Connecting to Firebase…</p>
 <form class="panel login" id="login" method="post" hidden><div class="login-art" id="loginArt" aria-hidden="true"></div><div class="login-fields"><h2>Admin sign-in</h2><label>Password<input type="password" name="password" autocomplete="current-password" required></label><button class="primary">Sign in</button></div></form><button id="logout" hidden>Sign out</button>
 <template id="layoutFields">
+  <p class="bed-note">Each bed has 2 verticals. Bed 1 holds V1 and V2, Bed 2 holds V3 and V4, and so on.</p>
   <div class="formgrid">
     <label>Number of verticals
       <input name="verticals" type="number" inputmode="numeric" min="1" step="1" required>

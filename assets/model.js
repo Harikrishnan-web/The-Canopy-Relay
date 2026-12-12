@@ -1,5 +1,7 @@
 export const stages = ['sapling', 'growing', 'fruiting'];
 export const blank = {stage:null, health:null, moisture:null, count:null, disease:null};
+// Each physical bed has two consecutive verticals, starting with V1 and V2.
+export const bedFor = vertical => Math.ceil(vertical / 2);
 export const slot = (v,p) => `V${v}-P${p}`;
 export function plantCount(farm, vertical) {
   const count = farm.counts?.[vertical] ?? farm.perVertical;
@@ -51,7 +53,7 @@ export function farmMetrics(farm, docs) {
 export function layout(farm, docs, first=1, limit=farm.verticals, starts=new Map(), pageSize=Infinity) {
   if (!farm.verticals) {
     const rows = docs.length ? docs : farm.plants || [];
-    return [rows.map((p,i)=>({...blank,...p,id:slot(1,i+1),species:p.species||'plant',
+    return [rows.map((p,i)=>({...blank,bed:1,...p,id:slot(1,i+1),species:p.species||'plant',
       stage:({seedling:'sapling','harvest ready':'fruiting'})[p.growthStage?.toLowerCase()]||p.growthStage?.toLowerCase()||null}))];
   }
   const readings=new Map(docs.map(p=>[p.id,p]));
@@ -60,7 +62,7 @@ export function layout(farm, docs, first=1, limit=farm.verticals, starts=new Map
     const size=Math.min(pageSize,plantCount(farm,v)-start+1);
     return Array.from({length:size},(_,j)=>{
       const id=slot(v,start+j);
-      return {...blank,species:'tomato',...readings.get(id),id};
+      return {...blank,bed:bedFor(v),species:'tomato',...readings.get(id),id};
     });
   });
 }

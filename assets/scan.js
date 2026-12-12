@@ -1,8 +1,8 @@
 import {setupCamera} from './camera.js';
-import {readFields,readingKeys,localDate,validReading,slot,plantCount} from './model.js';
+import {bedFor,readFields,readingKeys,localDate,validReading,slot,plantCount} from './model.js';
 const $=id=>document.getElementById(id);
 const form=$('review'), keys=readingKeys;
-let service, farms=[], enabled=false, stopFarms=()=>{}, revision=0, version, ready=false, saving=false;
+let selectedBed, service, farms=[], enabled=false, stopFarms=()=>{}, revision=0, version, ready=false, saving=false;
 function options(select,choices,placeholder){
   const old=select.value;
   select.replaceChildren(new Option(placeholder,''),...choices.map(([name,value])=>new Option(name,value)));
@@ -20,10 +20,13 @@ function buttons(){
 }
 async function selectPlant(){
   const ticket=++revision;ready=false;buttons();
+  form.elements.bed.placeholder='From plant selection';
   if(!$('farm').value||!$('vertical').checkValidity()||!$('plant').checkValidity())return;
   try{
     const p=await service.readSlot($('farm').value,slot(Number($('vertical').value),Number($('plant').value)));
     if(ticket!==revision)return;
+    selectedBed=p?.bed ?? bedFor(Number($('vertical').value));
+    form.elements.bed.placeholder=String(selectedBed);
     version=p?.updatedAt;ready=true;buttons();
   }catch(err){if(ticket===revision)$('saveState').textContent=err.message;}
 }
@@ -37,7 +40,7 @@ function selectVertical(clear=false){
 function selectFarm(clear=false){
   if(clear)$('vertical').value='';
   const f=farms.find(f=>f.id===$('farm').value);
-  positionPicker('vertical',f?.verticals || 0,'Choose a vertical',n=>'Vertical '+n);
+  positionPicker('vertical',f?.verticals || 0,'Choose a vertical',n=>'Bed '+bedFor(n)+' · Vertical '+n);
   selectVertical(clear);
 }
 // Large farms use numeric entry to avoid creating thousands of mobile menu items.
@@ -81,6 +84,7 @@ form.onsubmit=async e=>{
   e.preventDefault();if(!ready||saving||!enabled||form.hidden)return;
   const data=readFields(form);
   if(!validReading(data)){$('saveState').textContent='Enter at least one valid reading.';return;}
+  data.bed ??= selectedBed;
   const id=$('farm').value,key=slot(Number($('vertical').value),Number($('plant').value)),password=$('password').value;
   const name=farms.find(f=>f.id===id)?.name||'farm';
   $('password').value='';saving=true;buttons();$('saveState').textContent='Submitting reading…';
