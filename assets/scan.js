@@ -81,7 +81,7 @@ const camera=setupCamera($('capture'), data=>{
 },()=>{
   revision++;ready=false;version=undefined;
   form.reset();form.hidden=true;$('saveState').textContent='';
-});
+},measured=>{if(!form.hidden)form.elements.moisture.value=measured;});
 $('discard').onclick=()=>{reset();$('saveState').textContent='Scan discarded.';};
 form.onsubmit=async e=>{
   e.preventDefault();if(!ready||saving||!enabled||form.hidden)return;

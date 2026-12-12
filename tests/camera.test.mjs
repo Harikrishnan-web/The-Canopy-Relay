@@ -6,7 +6,8 @@ function frame() {
   const data = new Uint8ClampedArray(100 * 100 * 4);
   for (let y = 0; y < 100; y++) {
     for (let x = 0; x < 100; x++) {
-      let color = y < 75 ? [42, 157, 51] : [90, 62, 43];
+      const noise=(x*7+y*3)%15-7;
+      let color = y < 75 ? [42, 157, 51] : [90+noise, 62+noise, 43+noise];
       if ((x - 50) ** 2 + (y - 38) ** 2 < 100) color = [218, 48, 28];
       data.set([...color, 255], (y * 100 + x) * 4);
     }

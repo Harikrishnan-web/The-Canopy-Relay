@@ -12,7 +12,7 @@ export function workspace({admin=false,onRender,onError}){
    if(!active)return;
    source='scan';fill({...reading,date:localDate()},true);
    form.elements.stage.focus();
- }):null;
+ },undefined,measured=>{if(active)form.elements.moisture.value=measured;}):null;
  const requested = new URLSearchParams(location.search);
  let wanted = requested.get('farm'), target = requested.get('plant');
  const rowSize=48, plantPageSize=100;

@@ -1,3 +1,5 @@
+import {soilSignal,moistureEstimate} from './moisture.js';
+import {countLeaves} from './leaves.js';
 import { isTomatoPixel } from './tree.js';
 
 // The estimates describe a single framed tomato plant. They are visual proxies,
@@ -51,36 +53,6 @@ function countFruit(mask, width, height, greenery) {
   return fruit;
 }
 
-// Erode thin stems, then count distinct, leaf-sized patches. Dense or overlapping
-// foliage cannot be separated reliably, so leave uncertain counts open for review.
-function visibleLeaves(width, height, greenery) {
-  const radius = Math.max(1, Math.round(Math.min(width,height) * .007));
-  const size = width * height, core = new Uint8Array(size);
-  const queue = new Int32Array(size);
-  for (let y=radius; y<height-radius; y++) {
-    for (let x=radius; x<width-radius; x++) {
-      if (greenery(x-radius,y-radius,x+radius,y+radius) === (2*radius+1)**2) {
-        core[y*width+x]=1;
-      }
-    }
-  }
-  let count=0, tail;
-  function visit(i) {
-    if (core[i]) { core[i]=0; queue[tail++]=i; }
-  }
-  for (let i=0; i<size; i++) {
-    if (!core[i]) continue;
-    tail=0; visit(i);
-    for (let head=0; head<tail; head++) {
-      const j=queue[head];
-      visit(j-1); visit(j+1); visit(j-width); visit(j+width);
-    }
-    if (tail > size*.14) return null;
-    if (tail >= Math.max(10,size*.00045)) count++;
-  }
-  return count || null;
-}
-
 function percentile(histogram, total, fraction) {
   let remaining = total * fraction;
   for (let i = 0; i < histogram.length; i++) {
@@ -96,6 +68,7 @@ export function analyzePixels({data, width, height}, stage) {
   if (Math.min(width, height) < 48 || area < 8000) throw Error('The photo is too small. Take a closer, higher-resolution photo.');
   const mask = new Uint8Array(area);
   const light = new Uint8Array(area);
+  const leafLight = new Uint32Array(256);
   const scene = new Uint32Array(256);
   const stride = width + 1;
   const integral = new Uint32Array(stride * (height + 1));
@@ -110,7 +83,7 @@ export function analyzePixels({data, width, height}, stage) {
       light[i] = (2 * r + 5 * g + b) >> 3;
       scene[light[i]]++;
       if (data[p + 3] >= 128) mask[i] = classify(r, g, b);
-      if (mask[i] === leaf) row++;
+      if (mask[i] === leaf) {row++;leafLight[light[i]]++;}
       integral[(y + 1) * stride + x + 1] = row + integral[y * stride + x + 1];
     }
     leaves += row;
@@ -130,8 +103,7 @@ export function analyzePixels({data, width, height}, stage) {
   const redFruit = countFruit(mask, width, height, greenery);
   // Green fruit can indicate fruiting even when no red fruit is countable.
   const count = stage === 'fruiting' ? (redFruit || null) : 0;
-  const soil = new Uint32Array(256);
-  let brownMarks = 0, yellowMarks = 0, soilSamples = 0;
+  let brownMarks = 0, yellowMarks = 0;
   const radius = Math.max(2, Math.round(Math.min(width, height) * 0.014));
   for (let i = 0; i < area; i++) {
     if (mask[i] !== yellow && mask[i] !== brown) continue;
@@ -140,9 +112,6 @@ export function analyzePixels({data, width, height}, stage) {
     if (adjacent > radius * radius * 0.45) {
       if (mask[i] === yellow) yellowMarks++;
       else brownMarks++;
-    } else if (mask[i] === brown && y >= height * 0.68 && x > width * 0.15 && x < width * 0.85) {
-      soil[light[i]]++;
-      soilSamples++;
     }
   }
   const foliage = leaves + yellowMarks + brownMarks;
@@ -152,13 +121,6 @@ export function analyzePixels({data, width, height}, stage) {
   const disease = symptoms.length ? 'Possible ' + symptoms.join(' and ') : 'No obvious discoloration';
   const health = Math.round(100 * leaves / foliage);
 
-
-  // Surface darkness is strongly affected by soil type and lighting. Leave the
-  // field open for a measured value when the lower frame has too little soil.
-  let moisture = null;
-  if (soilSamples >= area * 0.015) {
-    const relativeBrightness = percentile(soil, soilSamples, 0.5) / bright;
-    moisture = Math.round(100 * (1 - Math.min(1, relativeBrightness)));
-  }
-  return {stage, health, moisture, count, disease, leaves:visibleLeaves(width,height,greenery)};
+  const signal=soilSignal({data,width,height},mask,light,leafLight,leaves);
+  return {stage, health, moisture:moistureEstimate(signal), soilSignal:signal, count, disease, leaves:countLeaves(width,height,greenery,light)};
 }

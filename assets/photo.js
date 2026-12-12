@@ -61,9 +61,11 @@ export async function analyzePhoto(file, {signal, onStatus} = {}) {
 }
 
 export function scanGuidance(reading) {
-  const water = reading.moisture == null
-    ? 'Soil was unclear. Add measured moisture if available.'
-    : 'Moisture is a rough estimate from soil color. Check against a sensor.';
+  const water = reading.soilSignal == null
+    ? 'Soil was unclear. Include exposed soil at the bottom or enter a sensor reading.'
+    : reading.moisture == null ? 'Outside the calibrated range. Enter measured moisture.'
+    : reading.calibrated ? 'Moisture estimated using your sensor references.'
+    : 'Moisture is a rough surface estimate. Calibrate below or enter a sensor reading.';
   const fruit = reading.count == null ? 'Fruit may be green or hidden. Count it manually.' : 'Check the visible red fruit count.';
-  return 'Tomato likely. Verify the stage and leaf estimate. ' + fruit + ' ' + water;
+  return 'Tomato likely. Check the stage and visible leaf count. Hidden leaves may be missed. ' + fruit + ' ' + water;
 }

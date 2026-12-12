@@ -122,8 +122,14 @@ The dashboard shows **Image scan** only after Firestore confirms that the admini
 
 - Green foliage, nearby yellow and brown patches and background brightness determine an approximate visual health percentage and symptom description. Low contrast and insufficient foliage trigger a retry. The scanner assumes one tomato plant and cannot establish a disease diagnosis.
 - A small RGB decision tree and color thresholds find candidate red and orange regions. Shape and nearby foliage filters produce a visible fruit count. Green or overlapping fruit can be missed. The independent stage check can recognize fruiting plants with green fruit. The tomato count stays blank when no red fruit is countable on a fruiting plant. Review all results before saving.
-- Leaf counts use separate patches of foliage after removing thin connections. Crowded leaves can merge, and one compound leaf can appear as several. Ambiguous dense foliage leaves the field open. Check the count manually.
-- Surface brightness of soil-colored areas in the lower center is a rough proxy for moisture. Poor visibility leaves it empty. Prefer a sensor reading. No accuracy guarantee applies to these estimates. Password-authorized visitors may edit their results, and the database cannot establish that a measurement came from an image.
+- The leaf counter smooths the foliage mask, separates strong shadow boundaries and finds distinct centers using a two-pass distance transform. It separates touching leaves at narrow connections. It estimates visible blades. Overlap can hide leaves, and compound leaves can be counted as multiple leaflets. Review the result against the plant.
+- The moisture estimate compares the median brightness of multiple textured soil regions against the same frame's foliage. The scanner skips inconsistent patches, extreme shadows, glare and flat surfaces. It needs visible soil in the lower center. Without calibration the percentage is a relative appearance estimate rounded to five points. It cannot measure root-zone water content. Live scanning uses the median of three similar frames to reduce jitter. Check estimates before saving.
+
+### Calibrating moisture
+
+1. With the same phone, growing medium and lighting, scan the plant with soil visible at the bottom. During review open **Calibrate moisture with a sensor**. Enter a measured moisture percentage and save it as the drier or wetter reference.
+2. Repeat at a different moisture level using a new scan. Use readings at least ten percentage points apart. The wetter reference must have a sufficiently darker soil appearance. The measured value is copied into the editable review form. Saving a reference does not submit a reading.
+3. The scanner interpolates between the reference measurements. It leaves moisture blank outside that range. **Clear calibration** when changing camera or growing medium. Calibration is shared by the scanner and admin editor in the current browser across farms. Local storage holds only numeric reference pairs. No image, sensor identifier or calibration data is uploaded. The confirmed plant reading goes to Firestore only on submission.
 
 The decision tree in `assets/tree.js` was trained on 32 annotated images from Akshay K. Burusa's [Tomato Greenhouse Dataset](https://github.com/akshaykburusa/tomato_greenhouse_dataset) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The model uses color features derived from the annotations. Training photos are excluded from the site.
 
@@ -138,6 +144,7 @@ The decision tree in `assets/tree.js` was trained on 32 annotated images from Ak
 | `assets/model.js` | Stage definitions, validation, legacy normalization, virtual layout and metrics |
 | `assets/art.js`, `assets/icons.svg` | Crop renderer registry, animated tomato illustrations, rack illustration and interface icons |
 | `assets/camera.js`, `assets/photo.js`, `assets/vision.js`, `assets/tree.js`, `assets/classifier.js`, `assets/identify.js`, `assets/tomato-worker.js` | Camera lifecycle, decoding, frame analysis and fruit color classifier |
+| `assets/leaves.js`, `assets/moisture.js`, `assets/calibration.js` | Leaf separation, soil appearance and optional browser-local calibration |
 | `assets/scan.js`, `assets/report.js` | Protected public review and submission, full-farm CSV export |
 | `scripts/stage-sdk.mjs`, `scripts/version-assets.mjs`, `tests/*.test.mjs` | Build-time SDK packaging and dependency-free tests |
 | `assets/styles.css` | Adaptive grids, typography, status colors, touch controls, dialogs and reduced-motion styling |
