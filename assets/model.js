@@ -73,3 +73,19 @@ export function metrics(rows) {
   return {score,moisture:avg(values('moisture')),count:counts.length?counts.reduce((a,b)=>a+b,0):null,
     total:plants.length,observed:values('health').length,status:score===null?'Awaiting readings':score>=80?'Healthy':score>=55?'Needs attention':'Critical'};
 }
+
+
+// Build scores from stored positions, including those beyond the current page.
+export function verticalScores(farm,docs){
+  const result=new Map();
+  for(const p of farm.verticals?docs:layout(farm,docs)[0]){
+    if(!Number.isFinite(p.health) || (farm.verticals && !positionInFarm(farm,p.id)))continue;
+    const v=Number(p.id.slice(1,p.id.indexOf('-')));
+    const item=result.get(v) || {sum:0,observed:0};
+    item.sum+=p.health;
+    item.observed++;
+    item.score=Math.round(item.sum/item.observed);
+    result.set(v,item);
+  }
+  return result;
+}

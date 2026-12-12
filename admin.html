@@ -38,10 +38,16 @@
   <div class="layout-settings"></div>
   <p>Reducing the layout hides outlying positions. Expanding it restores their readings.</p>
   <button type="submit">Update layout</button>
-</form><details id="deleteArea" hidden><summary>Delete selected farm</summary><form id="removeFarm" method="post"><h3 id="removeTitle"></h3><p>This permanently removes the farm and all its plant readings.</p><label>Deletion password<input name="password" type="password" required autocomplete="off"></label><button class="danger">Delete farm permanently</button></form></details><div id="pendingRemovals"></div><button type="button" id="report" disabled>Download report</button><p class="field-note">Select a plant to edit it individually, or choose <strong>Same for all plants</strong> on a vertical to enter shared readings.</p><div id="racks"></div></section></div></main><dialog id="detail" aria-labelledby="detailTitle"><div class="dialog-head"><h2 id="detailTitle">Plant reading</h2><button id="closeDetail" aria-label="Close">&times;</button></div><div id="detailBody"></div><section id="scanner" hidden><h3>Scan this plant</h3><div id="capture"></div></section><form id="reading" hidden><p class="field-note">Save any reading, even health alone. Blank fields keep their previous values.</p>
+</form><details id="deleteArea" hidden><summary>Delete selected farm</summary><form id="removeFarm" method="post"><h3 id="removeTitle"></h3><p>This permanently removes the farm and all its plant readings.</p><label>Deletion password<input name="password" type="password" required autocomplete="off"></label><button class="danger">Delete farm permanently</button></form></details><div id="pendingRemovals"></div><div id="reportTools" class="report-tools" hidden>
+  <button type="button" id="report" disabled>Download report</button>
+  <button type="button" id="resetReport" disabled>Reset report</button>
+  <button type="button" id="fullReport" hidden>Restore full report</button>
+  <small id="reportPeriod" role="status"></small>
+</div><p class="field-note">Open a vertical, then select a plant to edit it individually or choose <strong>Same for all plants</strong> to enter shared readings.</p><div id="racks"></div></section></div></main><dialog id="detail" aria-labelledby="detailTitle"><div class="dialog-head"><h2 id="detailTitle">Plant reading</h2><button id="closeDetail" aria-label="Close">&times;</button></div><div id="detailBody"></div><section id="scanner" hidden><h3>Scan this plant</h3><div id="capture"></div></section><form id="reading" hidden><p class="field-note">Save any reading, even health alone. Blank fields keep their previous values.</p>
 <div class="formgrid">
+  <label>Bed no.<input name="bed" type="number" readonly></label>
+  <label>Vertical no.<input id="readingVertical" type="number" readonly></label>
   <label>Observation date<input name="date" type="date"></label>
-  <label>Bed no.<input name="bed" type="number" inputmode="numeric" min="1"></label>
   <label>Number of leaves<input name="leaves" type="number" inputmode="numeric" min="0"></label>
   <label>Growth stage<select name="stage"><option value="">Unrecorded</option><option>sapling</option><option>growing</option><option>fruiting</option></select></label>
   <label>Health (%)<input name="health" type="number" inputmode="numeric" min="0" max="100"></label>

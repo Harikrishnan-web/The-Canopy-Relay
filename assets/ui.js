@@ -1,6 +1,6 @@
-import {downloadReport} from './report.js';
+import {downloadReport,inPeriod} from './report.js';
 import {setupCamera} from './camera.js';
-import {bedFor,readingKeys,readFields,localDate,observationDate,layout,plantCount,positionInFarm,display,escape,validReading} from './model.js';
+import {verticalScores,bedFor,readingKeys,readFields,localDate,observationDate,layout,plantCount,positionInFarm,display,escape,validReading} from './model.js';
 import {plantArt} from './art.js';
 export const $=id=>document.getElementById(id);
 export const icon=n=>`<svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#${n}"/></svg>`;
@@ -15,16 +15,43 @@ export function workspace({admin=false,onRender,onError}){
  }):null;
  const requested = new URLSearchParams(location.search);
  let wanted = requested.get('farm'), target = requested.get('plant');
- const rowSize=8, plantPageSize=36;
+ const rowSize=48, plantPageSize=100;
+ let expanded=0;
  const starts=new Map();
  let first=1, farmsReady=false, loaded=false, exporting=false, savingGroup=false;
  const saveButton=form?.querySelector('button.primary');
  dialog.addEventListener('cancel',event=>{if(savingGroup)event.preventDefault();});
- function reportState(){ $('report').disabled=!farm||!loaded||exporting; }
+ const reportKey=()=> 'canopy:period:'+farm.id;
+ function period(){
+   try{return Number(localStorage.getItem(reportKey()))||0;}catch{return 0;}
+ }
+ function reportState(){
+   $('reportTools').hidden=!farm;
+   $('resetReport').disabled=$('fullReport').disabled=!farm||!loaded||exporting;
+   if(!farm)return;
+   const since=period();
+   const total=since?docs.filter(p=>positionInFarm(farm,p.id)&&inPeriod(p,since)).length:0;
+   $('report').disabled=!loaded||exporting||!!(since&&!total);
+   $('resetReport').hidden=farm.schema!==2;
+   $('fullReport').hidden=!since;
+   $('reportPeriod').textContent=since
+     ? 'Since '+new Date(since).toLocaleString()+' · '+total+' updated positions · This browser only'
+     : 'Full farm · All positions';
+ }
+ $('resetReport').onclick=()=>{
+   if(!farm || !loaded || !confirm('Start a new report period for '+farm.name+' in this browser? Only plants updated after now will be exported. Farm readings will stay unchanged.'))return;
+   try{localStorage.setItem(reportKey(),String(Date.now()));reportState();}
+   catch{$('reportPeriod').textContent='Allow browser storage to reset this report.';}
+ };
+ $('fullReport').onclick=()=>{
+   try{localStorage.removeItem(reportKey());reportState();}
+   catch{$('reportPeriod').textContent='Browser storage is unavailable.';}
+ };
+ window.addEventListener('storage',e=>{if(farm && e.key===reportKey())reportState();});
  $('report').onclick=async()=>{
    if(!farm||!loaded||exporting)return;
    exporting=true;reportState();$('report').textContent='Preparing CSV…';
-   try{await downloadReport(farm,docs);}
+   try{await downloadReport(farm,docs,period());}
    catch(error){onError(error);}
    finally{exporting=false;reportState();$('report').textContent='Download report';}
  };
@@ -47,17 +74,36 @@ export function workspace({admin=false,onRender,onError}){
      if(first>farm.verticals)first=1;
      for(const [v,start] of starts)if(v>farm.verticals||start>plantCount(farm,v))starts.delete(v);
    }
-   rows=farm?layout(farm,docs,first,rowSize,starts,plantPageSize):[];
-   const lanes=rows.map((row,i)=>{
-     const v=first+i, count=farm.verticals?plantCount(farm,v):row.length;
-     return `<article class="lane" data-vertical="${v}">
-       <div class="rack-head"><h3>${icon('rack')}Bed ${bedFor(v)} · Vertical ${String(v).padStart(2,'0')}</h3><small>${count} ${count===1?'plant':'plants'}</small>
-       ${admin && farm.schema===2 ? `<button type="button" class="edit-group" data-group="${v}" ${loaded?'':'disabled'}>Same for all plants in V${v}</button>` : ''}</div>
-       ${farm.verticals?pageBar('Plant',starts.get(v)||1,count,plantPageSize,v):''}
-       <div class="plants">${row.map(plantCard).join('')}</div>
+   const total=farm?(farm.verticals||1):0;
+   if(expanded>total)expanded=0;
+   const scores=farm?verticalScores(farm,docs):new Map();
+   rows=expanded?layout(farm,docs,expanded,1,starts,plantPageSize):[];
+   const legacy=farm && !farm.verticals ? layout(farm,docs)[0] : [];
+   const lanes=Array.from({length:Math.max(0,Math.min(rowSize,total-first+1))},(_,i)=>{
+     const v=first+i, count=farm.verticals?plantCount(farm,v):legacy.length;
+     const {score=null,observed=0}=scores.get(v)||{};
+     const open=expanded===v;
+     const art=plantArt({species:'tomato',stage:'growing',health:score});
+     return `<article class="lane ${open?'expanded':''}">
+       <button class="vertical-summary" type="button" data-expand="${v}" aria-expanded="${open}" aria-controls="positions-${v}">
+         ${art}
+         <span class="summary-body">
+           <strong>Bed ${bedFor(v)} · Vertical ${String(v).padStart(2,'0')}</strong>
+           <span class="average">Average health <b>${display(score,'%')}</b></span>
+           <span class="bar"><i style="width:${score??0}%"></i></span>
+           <small>${observed} of ${count} plants recorded</small>
+         </span>
+         <span class="expand-mark" aria-hidden="true">${open?'−':'+'}</span>
+       </button>
+       <div id="positions-${v}" ${open?'':'hidden'}>
+         ${open?`
+          ${admin&&farm.schema===2?`<button type="button" class="edit-group" data-group="${v}" ${loaded?'':'disabled'}>Same for all plants in V${v}</button>`:''}
+          ${farm.verticals?pageBar('Plant',starts.get(v)||1,count,plantPageSize,v):''}
+          <div class="plants">${rows[0].map(plantCard).join('')}</div>`:''}
+       </div>
      </article>`;
    });
-   $('racks').innerHTML=(farm?.verticals?pageBar('Vertical',first,farm.verticals,rowSize):'')+lanes.join('');
+   $('racks').innerHTML=pageBar('Vertical',first,total,rowSize)+lanes.join('');
    if(active?.bulk){
      if(!savingGroup && (active.v>farm.verticals || plantCount(farm,active.v)!==active.count)){
        close();
@@ -75,7 +121,7 @@ export function workspace({admin=false,onRender,onError}){
    if(!input.checkValidity()||!input.value){input.reportValidity();return;}
    const size=v?plantPageSize:rowSize;
    const next=Math.max(1,Math.min(Number(input.max),Number(input.value)+step*size));
-   if(v)starts.set(v,next);else first=next;
+   if(v)starts.set(v,next);else {first=next;expanded=0;}
    render();
    $('racks').querySelector('[data-row="'+v+'"]')?.scrollIntoView({block:'nearest'});
  }
@@ -90,9 +136,10 @@ export function workspace({admin=false,onRender,onError}){
    $('farm').innerHTML=list.map(f=>`<option value="${escape(f.id)}">${escape(f.name)}</option>`).join('');
    if(farm)$('farm').value=farm.id;
    if(same){render();return;}
-   stopPlants();generation++;close();first=1;starts.clear();
+   stopPlants();generation++;close();first=1;expanded=0;starts.clear();
    if(farm && wanted===farm.id && positionInFarm(farm,target)){
      const [v,p]=target.slice(1).split('-P').map(Number);
+     expanded=v;
      first=Math.floor((v-1)/rowSize)*rowSize+1;
      starts.set(v,Math.floor((p-1)/plantPageSize)*plantPageSize+1);
    }
@@ -132,6 +179,16 @@ export function workspace({admin=false,onRender,onError}){
    $('detailBody').innerHTML=`<div class="detail-art">${plantArt(p)}<div><b>${escape(farm.name)}</b><span class="stage">${escape(p.species)} · ${escape(p.stage||'Unrecorded')}</span></div></div><dl class="facts">${[['Date',observationDate(p)||'—'],['Bed no.',display(p.bed)],['Leaves',display(p.leaves)],['Growth stage',p.stage||'—'],['Health',display(p.health,'%')],['Moisture',display(p.moisture,'%')],['Tomato count',display(p.count)],['Disease status',p.disease||'Unrecorded']].map(([k,v])=>`<div><dt>${k}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>${p.source==='scan'?'<p>Last updated by scan</p>':''}`;
  }
  $('racks').onclick=e=>{
+   const summary=e.target.closest('[data-expand]');
+   if(summary){
+     const v=Number(summary.dataset.expand);
+     expanded=expanded===v?0:v;
+     render();
+     const card=$('racks').querySelector('[data-expand="'+v+'"]');
+     card.focus({preventScroll:true});
+     card.scrollIntoView({block:'nearest'});
+     return;
+   }
    const move=e.target.closest('[data-move]');
    if(move){movePage(move.closest('[data-row]'),Number(move.dataset.move));return;}
    const group=e.target.closest('[data-group]');
@@ -139,6 +196,7 @@ export function workspace({admin=false,onRender,onError}){
      const v=Number(group.dataset.group),count=plantCount(farm,v);
      active={bulk:true, v, count, farmId:farm.id, versions:new Map(docs.filter(p=>p.v===v).map(p=>[p.id,p.updatedAt]))};
      form.reset();
+     form.elements.bed.value=bedFor(v);$('readingVertical').value=v;
      $('scanner').hidden=true;
      $('detailTitle').textContent='All plants in V'+v;
      $('detailBody').textContent=farm.name+' · Bed '+bedFor(v)+' · V'+v+'-P1 through V'+v+'-P'+count;
@@ -159,7 +217,7 @@ export function workspace({admin=false,onRender,onError}){
    saveButton.textContent='Save reading';
    form.elements.stage.options[0].textContent='Unrecorded';
    form.querySelector('.field-note').textContent='Save any reading, even health alone. Blank fields keep their previous values.';
-   $('scanner').hidden=!writable;form.hidden=!(writable&&admin);fill(p);
+   $('scanner').hidden=!writable;form.hidden=!(writable&&admin);fill(p);$('readingVertical').value=expanded;
    $('saveState').textContent='';
  };
  $('closeDetail').onclick=close;dialog.addEventListener('close',()=>{active=null;cancel();});
@@ -167,6 +225,7 @@ export function workspace({admin=false,onRender,onError}){
    e.preventDefault();if(!active)return;
    camera.stop();
    const data=readFields(form);
+   if(active.bulk)delete data.bed;
    if(!validReading(data)){$('saveState').textContent='Enter at least one reading, such as health.';return;}
    const button=saveButton,target=active;
    if(button.disabled)return;

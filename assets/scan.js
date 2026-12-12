@@ -20,13 +20,13 @@ function buttons(){
 }
 async function selectPlant(){
   const ticket=++revision;ready=false;buttons();
-  form.elements.bed.placeholder='From plant selection';
+  form.elements.bed.value=$('vertical').value && $('vertical').checkValidity()?bedFor(Number($('vertical').value)):'';
   if(!$('farm').value||!$('vertical').checkValidity()||!$('plant').checkValidity())return;
   try{
     const p=await service.readSlot($('farm').value,slot(Number($('vertical').value),Number($('plant').value)));
     if(ticket!==revision)return;
     selectedBed=p?.bed ?? bedFor(Number($('vertical').value));
-    form.elements.bed.placeholder=String(selectedBed);
+    form.elements.bed.value=String(selectedBed);
     version=p?.updatedAt;ready=true;buttons();
   }catch(err){if(ticket===revision)$('saveState').textContent=err.message;}
 }

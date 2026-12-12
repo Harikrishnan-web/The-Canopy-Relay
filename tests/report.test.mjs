@@ -30,3 +30,16 @@ test('reports include all positions across pages, quote text and preserve blanks
   assert.ok(!csv.includes('V3-P2'));
   assert.ok(!csv.includes('undefined'));
 });
+
+test('a report period filters by save time and retains full farm data',()=>{
+  const farm={name:'Farm',verticals:3,perVertical:2};
+  const docs=[{id:'V1-P2',health:90,updatedAt:{toMillis:()=>100}},
+    {id:'V3-P1',health:81,date:'2025-01-01',updatedAt:{toMillis:()=>101}}];
+  assert.equal([...reportRows(farm,docs,101)].length,1);
+  const recent=[...reportRows(farm,docs,100)];
+  assert.equal(recent.length,2);
+  assert.deepEqual(recent[1].slice(0,4),['2025-01-01',2,3,1]);
+  const full=[...reportRows(farm,docs)];
+  assert.equal(full.length,7);
+  assert.equal(full[2][6],90);
+});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {farmMetrics, layout, plantCount, positionInFarm} from '../assets/model.js';
+import {verticalScores, farmMetrics, layout, plantCount, positionInFarm} from '../assets/model.js';
 
 test('mixed verticals restart numbering and use the shared count for missing overrides', () => {
   const farm = {verticals: 3, perVertical: 2, counts: {'1': 1, '3': 3}};
@@ -49,4 +49,16 @@ test('legacy farms fall back to embedded plants and prefer live documents when a
   assert.equal(farmMetrics(farm, []).count, null);
   assert.equal(farmMetrics(farm, []).status, 'Needs attention');
   assert.equal(farmMetrics(farm, [{health: 100}]).score, 100);
+});
+
+test('vertical scores include zero and later pages but skip empty and removed positions',()=>{
+  const farm={verticals:3,perVertical:2,counts:{2:145}};
+  const scores=verticalScores(farm,[
+    {id:'V1-P1',health:0},{id:'V1-P2',health:89},{id:'V1-P3',health:100},
+    {id:'V2-P145',health:75},{id:'V3-P1',moisture:42},{id:'V4-P1',health:12}
+  ]);
+  assert.equal(scores.get(1).score,45);
+  assert.equal(scores.get(1).observed,2);
+  assert.equal(scores.get(2).score,75);
+  assert.equal(scores.size,2);
 });

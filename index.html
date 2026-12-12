@@ -5,4 +5,9 @@
 <div id="overview" hidden>
 <section class="hero"><div><span class="eyebrow">Registered farm</span><h2 id="farmName"></h2><p id="location"></p><span class="badge" id="status"></span></div><div id="blueprint"></div></section>
 <section id="metrics" class="metrics" aria-label="Farm metrics"></section>
-<section><div class="section-head"><div><h2>Vertical layout</h2><p class="bed-note">Each bed has 2 verticals.</p></div><span id="dimensions"></span><button type="button" id="report" disabled>Download report</button></div><div id="racks"></div></section><p id="coverage"></p></div></main><dialog id="detail" aria-labelledby="detailTitle"><div class="dialog-head"><h2 id="detailTitle">Plant reading</h2><button id="closeDetail" aria-label="Close">&times;</button></div><div id="detailBody"></div></dialog><script type="module" src="./assets/dashboard.js"></script></body></html>
+<section><div class="section-head"><div><h2>Vertical layout</h2><p class="bed-note">Each bed has 2 verticals. Select a plant summary to see individual readings.</p></div><span id="dimensions"></span></div><div id="reportTools" class="report-tools" hidden>
+  <button type="button" id="report" disabled>Download report</button>
+  <button type="button" id="resetReport" disabled>Reset report</button>
+  <button type="button" id="fullReport" hidden>Restore full report</button>
+  <small id="reportPeriod" role="status"></small>
+</div><div id="racks"></div></section><p id="coverage"></p></div></main><dialog id="detail" aria-labelledby="detailTitle"><div class="dialog-head"><h2 id="detailTitle">Plant reading</h2><button id="closeDetail" aria-label="Close">&times;</button></div><div id="detailBody"></div></dialog><script type="module" src="./assets/dashboard.js"></script></body></html>
