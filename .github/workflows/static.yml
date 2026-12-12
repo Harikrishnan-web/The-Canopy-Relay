@@ -24,6 +24,7 @@ jobs:
           cp index.html admin.html scan.html "$RUNNER_TEMP/site/"
           cp assets/*.js assets/icons.svg assets/styles.css "$RUNNER_TEMP/site/assets/"
           node scripts/stage-sdk.mjs "$RUNNER_TEMP/site/assets"
+          node scripts/version-assets.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA"
       - name: Write browser runtime configuration
         env:
           FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}

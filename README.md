@@ -61,7 +61,7 @@ The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Fi
 
 1. In the repository, open **Settings → Secrets and variables → Actions**. Add a **repository secret** named `FIREBASE_WEB_API_KEY`. Its value is the raw Firebase web key. Add the repository **variable** `APP_CHECK_SITE_KEY` when using App Check.
 2. Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**.
-3. Push to `main` or manually run **Deploy Canopy Relay to Pages** from the Actions tab. The package job runs the Node tests, then stages all three HTML pages, browser modules, stylesheet, and icons, then writes `assets/runtime-config.json` from the deployment settings. The build fetches four pinned Firebase browser modules and the Apache license, checks SHA-256 hashes, and rewrites the SDK imports in the staged files to use Pages. Local source checkouts import the same version from Google. A digest mismatch or missing or malformed web key fails the package step. A separate deploy job receives Pages and OIDC permissions.
+3. Push to `main` or manually run **Deploy Canopy Relay to Pages** from the Actions tab. The package job runs the Node tests, then stages all three HTML pages, browser modules, stylesheet, and icons, then writes `assets/runtime-config.json` from the deployment settings. The build fetches four pinned Firebase browser modules and the Apache license, checks SHA-256 hashes, and rewrites the SDK imports in the staged files to use Pages. The staged HTML and script imports use the Git commit as a cache version, including dynamic imports. Firebase modules share their SDK version across builds. Local source checkouts import the same version from Google. A digest mismatch or missing or malformed web key fails the package step. A separate deploy job receives Pages and OIDC permissions.
 4. Use the deployment URL reported by GitHub. Asset paths are relative, so both a project subpath and a custom domain work. Pages deployment and Firestore rules deployment are separate operations. [GitHub Pages deployments](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 
 ## Data model and permissions
@@ -121,7 +121,7 @@ The decision tree in `assets/tree.js` was trained on 32 annotated images from Ak
 | `assets/art.js`, `assets/icons.svg` | Crop renderer registry, animated tomato illustrations, rack illustration and interface icons |
 | `assets/camera.js`, `assets/photo.js`, `assets/vision.js`, `assets/tree.js` | Camera lifecycle, decoding, frame analysis and fruit color classifier |
 | `assets/scan.js`, `assets/report.js` | Protected public review and submission, full-farm CSV export |
-| `scripts/stage-sdk.mjs`, `tests/*.test.mjs` | Build-time SDK packaging and dependency-free tests |
+| `scripts/stage-sdk.mjs`, `scripts/version-assets.mjs`, `tests/*.test.mjs` | Build-time SDK packaging and dependency-free tests |
 | `assets/styles.css` | Adaptive grids, typography, status colors, touch controls, dialogs and reduced-motion styling |
 | `firebase.json`, `firestore.rules` | Firebase CLI rules target and server-enforced access policy |
 | `.github/workflows/static.yml`, `.gitignore` | Pages packaging and deployment, local runtime config exclusion |
