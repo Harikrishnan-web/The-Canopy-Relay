@@ -60,7 +60,7 @@ button:disabled, input:disabled { opacity: .55; cursor: wait }
 .metric:nth-child(3) .icon { background: #fce8dc; color: #a85639 }
 .number { margin-top: .85rem; font-size: clamp(1.8rem, 3vw, 2.65rem); line-height: 1.1; letter-spacing: -.055em; font-weight: 680; font-variant-numeric: tabular-nums }
 .number small { margin-left: .3rem; color: var(--muted); font-size: .9rem; letter-spacing: 0 }
-#dimensions, .rack-head small, #connection, #notice, .panel p, dialog p { color: var(--muted); font-size: .92rem; overflow-wrap: anywhere }
+#dimensions, .rack-head small, #connection, #coverage, #notice, .panel p, dialog p { color: var(--muted); font-size: .92rem; overflow-wrap: anywhere }
 .lane { margin-block: .85rem; overflow: hidden }
 .rack-head { padding: .85rem 1.1rem; border-bottom: 1px solid var(--line); background: #f8faf6 }
 .rack-head h3 { display: flex; gap: .6rem; align-items: center; font-size: 1.12rem }

@@ -1,6 +1,6 @@
 import {downloadReport} from './report.js';
 import {setupCamera} from './camera.js';
-import {bedFor,readingKeys,readFields,localDate,observationDate,layout,plantCount,positionInFarm,display,escape,validReading,sampleFarm,sampleDocs} from './model.js';
+import {bedFor,readingKeys,readFields,localDate,observationDate,layout,plantCount,positionInFarm,display,escape,validReading} from './model.js';
 import {plantArt} from './art.js';
 export const $=id=>document.getElementById(id);
 export const icon=n=>`<svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#${n}"/></svg>`;
@@ -17,7 +17,7 @@ export function workspace({admin=false,onRender,onError}){
  let wanted = requested.get('farm'), target = requested.get('plant');
  const rowSize=8, plantPageSize=36;
  const starts=new Map();
- let first=1, loaded=false, exporting=false, savingGroup=false;
+ let first=1, farmsReady=false, loaded=false, exporting=false, savingGroup=false;
  const saveButton=form?.querySelector('button.primary');
  dialog.addEventListener('cancel',event=>{if(savingGroup)event.preventDefault();});
  function reportState(){ $('report').disabled=!farm||!loaded||exporting; }
@@ -68,7 +68,7 @@ export function workspace({admin=false,onRender,onError}){
      if(!current)close();
      else showDetails(current);
    }
-   onRender(farm,rows,docs);
+   onRender(farm,rows,docs,{farmsReady,loaded});
  }
  function movePage(bar,step){
    const v=Number(bar.dataset.row),input=bar.querySelector('input');
@@ -84,10 +84,10 @@ export function workspace({admin=false,onRender,onError}){
    if(bar)movePage(bar,0);
  };
  function select(id){
-   const next=list.find(f=>f.id===wanted)||list.find(f=>f.id===id)||list[0]||(!admin?sampleFarm:null);
+   const next=list.find(f=>f.id===wanted)||list.find(f=>f.id===id)||list[0]||null;
    const same=next?.id===farm?.id;
    farm=next;
-   $('farm').innerHTML=(list.length?list:(farm?[farm]:[])).map(f=>`<option value="${escape(f.id)}">${escape(f.name)}</option>`).join('');
+   $('farm').innerHTML=list.map(f=>`<option value="${escape(f.id)}">${escape(f.name)}</option>`).join('');
    if(farm)$('farm').value=farm.id;
    if(same){render();return;}
    stopPlants();generation++;close();first=1;starts.clear();
@@ -96,8 +96,8 @@ export function workspace({admin=false,onRender,onError}){
      first=Math.floor((v-1)/rowSize)*rowSize+1;
      starts.set(v,Math.floor((p-1)/plantPageSize)*plantPageSize+1);
    }
-   loaded=farm===sampleFarm;docs=loaded?sampleDocs:[];render();
-   if(farm&&farm!==sampleFarm){const key=generation;cloud.then(c=>{
+   loaded=false;docs=[];render();
+   if(farm){const key=generation;cloud.then(c=>{
      if(key!==generation)return;
      stopPlants=c.readings(farm.id,(data,cached)=>{
        if(key!==generation)return;
@@ -113,9 +113,13 @@ export function workspace({admin=false,onRender,onError}){
    if($('scanLink'))$('scanLink').hidden=!value;
 
  }
- async function start(){const c=await cloud;stopFarms=c.farms(data=>{list=data;select(farm?.id);},e=>{list=[];select(null);onError(e);});
+ async function start(){const c=await cloud;stopFarms=c.farms((data,cached)=>{
+   farmsReady=!cached;
+   list=data;
+   select(farm?.id);
+ },e=>{farmsReady=false;list=[];select(null);onError(e);});
  stopToggle=c.toggleChanges(setEnabled,()=>setEnabled(false));}
- function stop(){setEnabled(false);stopFarms();stopPlants();stopToggle();generation++;list=[];select(null);close();}
+ function stop(){setEnabled(false);stopFarms();stopPlants();stopToggle();generation++;farmsReady=false;list=[];select(null);close();}
  $('farm').onchange=e=>{wanted=null;target=null;select(e.target.value);};
  function fill(data,partial=false){
    for(const key of readingKeys){
@@ -149,7 +153,7 @@ export function workspace({admin=false,onRender,onError}){
    active=rows.flat().find(p=>p.id===button.dataset.slot);if(!active)return;
    const p=active;source='manual';listenerKey=farm.id;
    showDetails(p);
-   const writable=farm!==sampleFarm&&farm.schema===2;
+   const writable=farm.schema===2;
    dialog.showModal();
    if(!admin)return;
    saveButton.textContent='Save reading';

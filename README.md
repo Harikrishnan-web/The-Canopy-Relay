@@ -29,7 +29,7 @@ The confirmation lists the farm, vertical, count and values. Firestore transacti
    python -m http.server 8000 --bind 127.0.0.1
    ```
 
-2. Open [the dashboard](http://127.0.0.1:8000/index.html) or [administration](http://127.0.0.1:8000/admin.html). ES modules and the configuration fetch require an HTTP origin. The dashboard includes a labeled, read-only sample farm while live farms are unavailable.
+2. Open [the dashboard](http://127.0.0.1:8000/index.html) or [administration](http://127.0.0.1:8000/admin.html). ES modules and the configuration fetch require an HTTP origin. The dashboard displays only registered farms. It shows a loading message until Firestore responds, a registration prompt when no farms exist, and a connection message when data is unavailable.
 3. For live data on a fresh clone, create **`assets/runtime-config.json`** locally. Copy the web API key from Firebase **Project settings → Your apps → Web app**. Git ignores this file.
 
    ```json
@@ -123,7 +123,7 @@ The decision tree in `assets/tree.js` was trained on 32 annotated images from Ak
 | `assets/dashboard.js`, `assets/admin.js` | Dashboard summaries and farm selection; account state, admin forms and scanner settings |
 | `assets/ui.js` | Shared workspace, listeners, plant inspection, paging, form validation and saves |
 | `assets/cloud.js`, `assets/config.js` | Firebase SDK 11.10.0 initialization, runtime config, optional App Check, subscriptions and transactions |
-| `assets/model.js` | Stage definitions, validation, legacy normalization, virtual layout, metrics and sample data |
+| `assets/model.js` | Stage definitions, validation, legacy normalization, virtual layout and metrics |
 | `assets/art.js`, `assets/icons.svg` | Crop renderer registry, animated tomato illustrations, rack illustration and interface icons |
 | `assets/camera.js`, `assets/photo.js`, `assets/vision.js`, `assets/tree.js` | Camera lifecycle, decoding, frame analysis and fruit color classifier |
 | `assets/scan.js`, `assets/report.js` | Protected public review and submission, full-farm CSV export |

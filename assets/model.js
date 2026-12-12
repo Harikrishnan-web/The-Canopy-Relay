@@ -73,5 +73,3 @@ export function metrics(rows) {
   return {score,moisture:avg(values('moisture')),count:counts.length?counts.reduce((a,b)=>a+b,0):null,
     total:plants.length,observed:values('health').length,status:score===null?'Awaiting readings':score>=80?'Healthy':score>=55?'Needs attention':'Critical'};
 }
-export const sampleFarm={id:'sample',name:'Glasshouse One',location:'Tomato greenhouse',verticals:3,perVertical:4};
-export const sampleDocs=Array.from({length:12},(_,i)=>({id:slot(Math.floor(i/4)+1,i%4+1),stage:stages[[2,1,2,0,1,2,0,1,2,2,1,0][i]],health:[96,92,88,97,91,84,95,93,89,94,86,96][i],moisture:[64,61,59,66,63,57,65,60,62,64,58,65][i],count:[6,0,4,0,0,5,0,0,7,4,0,0][i],disease:i===5?'Leaf spotting':'None visible'}));
