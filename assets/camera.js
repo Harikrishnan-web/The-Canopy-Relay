@@ -1,9 +1,9 @@
 import {analyzePhoto, analyzeFrame, scanGuidance} from './photo.js';
 import {display} from './model.js';
 
-export function setupCamera(container, acceptReading) {
+export function setupCamera(container, acceptReading, beginScan=()=>{}) {
   container.innerHTML = `
-    <p>Frame one tomato plant in natural light. Include its leaves, fruit and soil.</p>
+    <p>Center one tomato plant in daylight. Show the stem, true leaves and any fruit. The first scan loads about 20 MB from this site.</p>
     <div class="capture-actions">
       <button type="button" class="primary" data-open>Start live camera</button>
       <button type="button" data-upload>Choose photo</button>
@@ -28,7 +28,7 @@ export function setupCamera(container, acceptReading) {
   const open = find('[data-open]'), take = find('[data-take]'), upload = find('[data-upload]');
   const view = find('.viewfinder'), video = find('video'), accept = find('[data-accept]');
   const message = find('.scan-feedback'), fields = view.querySelectorAll('dd');
-  let session, timer, latest;
+  let session, timer, latest, pendingStage, checking=false;
   const supportsCamera = !!navigator.mediaDevices?.getUserMedia && window.isSecureContext;
   open.hidden = !supportsCamera;
   take.hidden = supportsCamera;
@@ -43,6 +43,8 @@ export function setupCamera(container, acceptReading) {
   function stop() {
     session?.abort();
     session = null;
+    pendingStage=null;
+    checking = false;
     clearTimeout(timer);
     video.srcObject?.getTracks().forEach(track => track.stop());
     video.srcObject = null;
@@ -57,20 +59,26 @@ export function setupCamera(container, acceptReading) {
     acceptReading(reading);
   }
   async function sample(run) {
-    if (run.signal.aborted) return;
+    if (run.signal.aborted || checking) return;
     try {
       if (video.readyState >= 2 && video.videoWidth) {
-        const reading = await analyzeFrame(video, {signal:run.signal, onStatus:()=>{}});
+        checking=true;
+        const reading = await analyzeFrame(video, {signal:run.signal, onStatus:text=>{message.textContent=text;}});
         if (run.signal.aborted) return;
+        if(pendingStage===reading.stage)return review(reading);
+        pendingStage=null;
         show(reading);
-        message.textContent = 'Estimates only. Use readings to review. A dash means the view is unclear.';
+        message.textContent = 'Tomato likely. Hold steady and choose Use readings to verify the current frame.';
       }
     } catch (error) {
       if (run.signal.aborted) return;
-      show(null);
+      pendingStage=null;show(null);
       message.textContent = error.message;
     }
-    if (!run.signal.aborted) timer = setTimeout(()=>sample(run), 800);
+    if (!run.signal.aborted) {
+      checking=false;
+      timer=setTimeout(()=>sample(run),800);
+    }
   }
   open.onclick = async () => {
     stop();
@@ -94,7 +102,8 @@ export function setupCamera(container, acceptReading) {
       await video.play();
       if (run.signal.aborted) return;
       message.textContent = 'Looking for a plant…';
-      sample(run);
+      beginScan();
+      await sample(run);
     } catch (error) {
       if (run.signal.aborted) return;
       stop();
@@ -110,7 +119,7 @@ export function setupCamera(container, acceptReading) {
       const file = input.files[0];
       input.value = '';
       if (!file) return;
-      stop();
+      stop();beginScan();
       const run = session = new AbortController();
       try {
         const reading = await analyzePhoto(file, {
@@ -122,7 +131,31 @@ export function setupCamera(container, acceptReading) {
       }
     };
   }
-  accept.onclick = () => { if (latest) review(latest); };
+  accept.onclick = async () => {
+    if(!latest || !session)return;
+    const run=session, prior=latest;
+    if(checking){
+      accept.disabled=true;
+      message.textContent='Confirming tomato and growth stage…';
+      pendingStage=prior.stage;
+      return;
+    }
+    clearTimeout(timer);
+    accept.disabled=true;
+    checking=true;
+    message.textContent='Confirming tomato and growth stage…';
+    try{
+      const reading=await analyzeFrame(video,{signal:run.signal});
+      if(run.signal.aborted)return;
+      if(prior.stage!==reading.stage)throw Error('Stage changed. Hold steady on the same tomato plant.');
+      review(reading);
+    }catch(error){
+      if(run.signal.aborted)return;
+      checking=false;show(null);
+      message.textContent=error.message;
+      timer=setTimeout(()=>sample(run),800);
+    }
+  };
   find('[data-stop]').onclick = stop;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && session) stop();

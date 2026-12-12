@@ -25,6 +25,13 @@ jobs:
           cp assets/*.js assets/icons.svg assets/styles.css "$RUNNER_TEMP/site/assets/"
           node scripts/stage-sdk.mjs "$RUNNER_TEMP/site/assets"
           node scripts/version-assets.mjs "$RUNNER_TEMP/site" "$GITHUB_SHA"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Prepare the on-device tomato classifier
+        run: |
+          python -m pip install --only-binary=:all: numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 tokenizers==0.21.4
+          python scripts/stage-scanner.py "$RUNNER_TEMP/site/assets"
       - name: Write browser runtime configuration
         env:
           FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}

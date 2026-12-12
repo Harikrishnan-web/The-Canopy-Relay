@@ -78,6 +78,9 @@ const camera=setupCamera($('capture'), data=>{
   selectFarm(true);
   if(!farms.length)$('saveState').textContent='Register a farm in Admin before saving.';
   $('reviewTitle').focus();
+},()=>{
+  revision++;ready=false;version=undefined;
+  form.reset();form.hidden=true;$('saveState').textContent='';
 });
 $('discard').onclick=()=>{reset();$('saveState').textContent='Scan discarded.';};
 form.onsubmit=async e=>{

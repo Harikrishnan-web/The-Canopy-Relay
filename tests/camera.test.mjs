@@ -23,6 +23,12 @@ function camera(t, acquire) {
   const stream = {getTracks: () => [track], getVideoTracks: () => [track]};
   const context = {drawImage() {}, getImageData: frame};
   const globals = {
+    Worker: class {
+      postMessage(){
+        this.onmessage({data:{scores:{sapling:.31,growing:.34,fruiting:.46,keyboard:.25,other:.33}}});
+      }
+      terminate(){}
+    },
     window: Object.assign(new EventTarget(), {isSecureContext: true}),
     document: Object.assign(new EventTarget(), {createElement: () => ({getContext: () => context})}),
     navigator: {mediaDevices: {getUserMedia: acquire ?? (async () => stream)}}
@@ -44,7 +50,7 @@ test('live readings wait for review and release the camera when accepted', async
   assert.equal(review.mock.callCount(), 0);
   assert.equal(find('[data-accept]').disabled, false);
   const preview = fields.map(field => field.textContent);
-  find('[data-accept]').onclick();
+  await find('[data-accept]').onclick();
   const [reading] = review.mock.calls[0].arguments;
   assert.equal(reading.stage, 'fruiting');
   assert.equal(reading.count, 1);

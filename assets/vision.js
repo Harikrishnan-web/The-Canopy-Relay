@@ -1,7 +1,7 @@
 import { isTomatoPixel } from './tree.js';
 
 // The estimates describe a single framed tomato plant. They are visual proxies,
-// not laboratory diagnoses, a crop classifier or moisture sensor readings.
+// not laboratory diagnoses or sensor readings.
 const leaf = 1, yellow = 2, brown = 3, red = 4;
 
 function classify(r, g, b) {
@@ -90,7 +90,8 @@ function percentile(histogram, total, fraction) {
   return 255;
 }
 
-export function analyzePixels({data, width, height}) {
+export function analyzePixels({data, width, height}, stage) {
+  if (!['sapling','growing','fruiting'].includes(stage)) throw Error('Confirm a tomato plant before analysis.');
   const area = width * height;
   if (Math.min(width, height) < 48 || area < 8000) throw Error('The photo is too small. Take a closer, higher-resolution photo.');
   const mask = new Uint8Array(area);
@@ -118,7 +119,7 @@ export function analyzePixels({data, width, height}) {
   if (bright < 48 || bright - percentile(scene, area, 0.03) < 22) {
     throw Error('The image is too dark or lacks contrast. Use even daylight and focus on the plant.');
   }
-  if (leaves < area * 0.009) throw Error('Too little green foliage is visible. Frame one tomato plant and its soil in good light.');
+  if (leaves < area * 0.012) throw Error('Too little green foliage is visible. Frame one tomato plant and its soil in good light.');
 
   function greenery(x1, y1, x2, y2) {
     const left = Math.max(0, x1), right = Math.min(width, x2 + 1);
@@ -126,7 +127,9 @@ export function analyzePixels({data, width, height}) {
     return integral[bottom + right] - integral[bottom + left] - integral[top + right] + integral[top + left];
   }
 
-  const count = countFruit(mask, width, height, greenery);
+  const redFruit = countFruit(mask, width, height, greenery);
+  // Green fruit can indicate fruiting even when no red fruit is countable.
+  const count = stage === 'fruiting' ? (redFruit || null) : 0;
   const soil = new Uint32Array(256);
   let brownMarks = 0, yellowMarks = 0, soilSamples = 0;
   const radius = Math.max(2, Math.round(Math.min(width, height) * 0.014));
@@ -148,7 +151,7 @@ export function analyzePixels({data, width, height}) {
   if (brownMarks / foliage >= 0.035) symptoms.push('brown patches');
   const disease = symptoms.length ? 'Possible ' + symptoms.join(' and ') : 'No obvious discoloration';
   const health = Math.round(100 * leaves / foliage);
-  const stage = count > 0 ? 'fruiting' : foliage / area < 0.09 ? 'sapling' : 'growing';
+
 
   // Surface darkness is strongly affected by soil type and lighting. Leave the
   // field open for a measured value when the lower frame has too little soil.

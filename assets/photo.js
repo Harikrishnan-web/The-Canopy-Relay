@@ -1,3 +1,4 @@
+import {identifyTomato} from './identify.js';
 import {analyzePixels} from './vision.js';
 
 const maxBytes = 25 * 1024 * 1024;
@@ -6,7 +7,7 @@ const cancelled = () => new DOMException('Scan cancelled', 'AbortError');
 
 // Use an ordinary canvas so the same path works on mobile browsers without WebGPU,
 // OffscreenCanvas or a hardware-accelerated image decoder.
-export function analyzeFrame(source, {signal, onStatus} = {}) {
+export async function analyzeFrame(source, {signal, onStatus} = {}) {
   if (signal?.aborted) throw cancelled();
   const width = source.videoWidth || source.naturalWidth || source.width;
   const height = source.videoHeight || source.naturalHeight || source.height;
@@ -22,9 +23,9 @@ export function analyzeFrame(source, {signal, onStatus} = {}) {
     if (!context) throw Error('Unable to read the image. Try a smaller photo.');
     context.drawImage(source, 0, 0, canvas.width, canvas.height);
     pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-    onStatus?.('Checking foliage, visible fruit and soil on this device…');
+    const stage=await identifyTomato(pixels,signal,onStatus);
     if (signal?.aborted) throw cancelled();
-    return analyzePixels(pixels);
+    return analyzePixels(pixels,stage);
   } finally {
     pixels?.data.fill(0);
     canvas.width = canvas.height = 0;
@@ -63,5 +64,6 @@ export function scanGuidance(reading) {
   const water = reading.moisture == null
     ? 'Soil was unclear. Add measured moisture if available.'
     : 'Moisture is a rough estimate from soil color. Check against a sensor.';
-  return 'Check the stage, visible leaf count and red tomatoes. Overlap and green fruit can cause undercounts. ' + water;
+  const fruit = reading.count == null ? 'Fruit may be green or hidden. Count it manually.' : 'Check the visible red fruit count.';
+  return 'Tomato likely. Verify the stage and leaf estimate. ' + fruit + ' ' + water;
 }

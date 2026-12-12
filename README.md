@@ -67,7 +67,7 @@ The confirmation lists the farm, vertical, count and values. Firestore transacti
 
 1. In the repository, open **Settings → Secrets and variables → Actions**. Add a **repository secret** named `FIREBASE_WEB_API_KEY`. Its value is the raw Firebase web key. Add the repository **variable** `APP_CHECK_SITE_KEY` when using App Check.
 2. Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**.
-3. Push to `main` or manually run **Deploy Canopy Relay to Pages** from the Actions tab. The package job runs the Node tests, then stages all three HTML pages, browser modules, stylesheet, and icons, then writes `assets/runtime-config.json` from the deployment settings. The build fetches four pinned Firebase browser modules and the Apache license, checks SHA-256 hashes, and rewrites the SDK imports in the staged files to use Pages. The staged HTML and script imports use the Git commit as a cache version, including dynamic imports. Firebase modules share their SDK version across builds. Local source checkouts import the same version from Google. A digest mismatch or missing or malformed web key fails the package step. A separate deploy job receives Pages and OIDC permissions.
+3. Push to `main` or manually run **Deploy Canopy Relay to Pages** from the Actions tab. The package job runs the Node tests, then stages all three HTML pages, browser modules, stylesheet, and icons, then writes `assets/runtime-config.json` from the deployment settings. The build uses Python 3.11 in GitHub Actions to prepare the scanner and fetches four pinned Firebase browser modules and the Apache license, checks SHA-256 hashes, and rewrites the SDK imports in the staged files to use Pages. The staged HTML and script imports use the Git commit as a cache version, including dynamic imports. Firebase modules share their SDK version across builds. Local source checkouts import the same version from Google. A digest mismatch or missing or malformed web key fails the package step. A separate deploy job receives Pages and OIDC permissions.
 4. Use the deployment URL reported by GitHub. Asset paths are relative, so both a project subpath and a custom domain work. Pages deployment and Firestore rules deployment are separate operations. [GitHub Pages deployments](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 
 ## Data model and permissions
@@ -99,6 +99,12 @@ Each aggregate uses the available observations for that field. Zero counts as an
 
 ## Live camera, photo analysis and privacy
 
+The first scan requests roughly 20 MB of cacheable assets from the same Pages site. Camera frames stay in the browser. A worker runs [TinyCLIP](https://github.com/microsoft/Cream/tree/main/TinyCLIP) using [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/), with one WebAssembly thread. The [quantized model](https://huggingface.co/onnx-community/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M-ONNX) and runtime are MIT licensed. Their notices are packaged with the scanner.
+
+The build script `scripts/stage-scanner.py` verifies dependency hashes, extracts the image encoder and computes the text vectors for `scripts/prompts.json` ahead of time. To prepare a development checkout, use the build workflow's Python dependency versions and run `python scripts/stage-scanner.py assets`. Only contributors building the asset bundle need Python. The dashboard and manual editor work independently of the scanner assets.
+
+A 224 × 224 normalized image embedding is compared with descriptions of tomato growth stages, other crops and objects such as keyboards. The best tomato match needs similarity of at least 0.39, a margin of 0.0025 above the best alternative and 0.003 above the next stage. These are rejection heuristics, not probabilities. A failed check, ambiguous view or unavailable model never falls back to guessing the crop by color. Tiny seedlings can resemble other crops. Try again when true leaves are visible. Live scans recheck the stage before review.
+
 The dashboard shows **Image scan** only after Firestore confirms that the administrator enabled public scanning. Direct visits also check the setting. A cached or pending setting keeps the public scanner hidden. Admins can scan inside the plant editor independently.
 
 1. Open the Pages site over HTTPS. Choose **Start live camera** and allow video access. The camera requests the rear lens without audio. Frame one tomato plant with its leaves, fruit and soil in even light. The browser samples the preview about every 800 ms. **Use readings** stops the stream and opens the review form. **Stop camera**, navigating away, hiding the page or closing the editor releases the stream.
@@ -109,7 +115,7 @@ The dashboard shows **Image scan** only after Firestore confirms that the admini
 ### Interpreting the estimates
 
 - Green foliage, nearby yellow and brown patches and background brightness determine an approximate visual health percentage and symptom description. Low contrast and insufficient foliage trigger a retry. The scanner assumes one tomato plant and cannot establish a disease diagnosis.
-- A small RGB decision tree and color thresholds find candidate red and orange regions. Shape and nearby foliage filters produce a visible fruit count. Green or overlapping fruit can be missed. Detected fruit indicates fruiting. Otherwise foliage coverage below 9% indicates a sapling and higher coverage suggests a growing plant. Framing affects these estimates.
+- A small RGB decision tree and color thresholds find candidate red and orange regions. Shape and nearby foliage filters produce a visible fruit count. Green or overlapping fruit can be missed. The independent stage check can recognize fruiting plants with green fruit. The tomato count stays blank when no red fruit is countable on a fruiting plant. Review all results before saving.
 - Leaf counts use separate patches of foliage after removing thin connections. Crowded leaves can merge, and one compound leaf can appear as several. Ambiguous dense foliage leaves the field open. Check the count manually.
 - Surface brightness of soil-colored areas in the lower center is a rough proxy for moisture. Poor visibility leaves it empty. Prefer a sensor reading. No accuracy guarantee applies to these estimates. Password-authorized visitors may edit their results, and the database cannot establish that a measurement came from an image.
 
@@ -125,7 +131,7 @@ The decision tree in `assets/tree.js` was trained on 32 annotated images from Ak
 | `assets/cloud.js`, `assets/config.js` | Firebase SDK 11.10.0 initialization, runtime config, optional App Check, subscriptions and transactions |
 | `assets/model.js` | Stage definitions, validation, legacy normalization, virtual layout and metrics |
 | `assets/art.js`, `assets/icons.svg` | Crop renderer registry, animated tomato illustrations, rack illustration and interface icons |
-| `assets/camera.js`, `assets/photo.js`, `assets/vision.js`, `assets/tree.js` | Camera lifecycle, decoding, frame analysis and fruit color classifier |
+| `assets/camera.js`, `assets/photo.js`, `assets/vision.js`, `assets/tree.js`, `assets/classifier.js`, `assets/identify.js`, `assets/tomato-worker.js` | Camera lifecycle, decoding, frame analysis and fruit color classifier |
 | `assets/scan.js`, `assets/report.js` | Protected public review and submission, full-farm CSV export |
 | `scripts/stage-sdk.mjs`, `scripts/version-assets.mjs`, `tests/*.test.mjs` | Build-time SDK packaging and dependency-free tests |
 | `assets/styles.css` | Adaptive grids, typography, status colors, touch controls, dialogs and reduced-motion styling |
