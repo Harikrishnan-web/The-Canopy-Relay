@@ -176,3 +176,12 @@ test('ambiguous wide segments get a foliage-only second check without losing soi
   assert.equal(reading.leaves,6);
   assert.equal(reading.moisture,analyzePixels(image,'growing').moisture);
 });
+test('wide mode separates three crowns linked by overlapping branches',()=>{
+  const width=720,height=360,data=new Uint8ClampedArray(width*height*4);
+  for(let x=0;x<width;x++)for(let y=0;y<height;y++){
+    const canopy=[130,360,590].some(cx=>((x-cx)/94)**2+((y-117)/80)**2<1);
+    const branch=y>118 && y<140 && x>130 && x<590;
+    data.set(canopy||branch?[50,161,55,255]:[180,180,180,255],4*(y*width+x));
+  }
+  assert.equal(rowBounds({width,height,data}).length-1,3);
+});

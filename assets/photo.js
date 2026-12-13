@@ -94,6 +94,39 @@ export function scanGuidance(reading) {
 
 // A wide frame is one horizontal row. Look for sustained gaps in the vertical
 // projection of the foliage. Only the operator can resolve touching canopies.
+function canopyGaps({width,height,data}){
+  // Smooth the upper canopy projection to separate plants whose outer
+  // leaflets overlap. Exclude pot rims and soil in the bottom of the frame.
+  const columns=new Float32Array(width+1);
+  for(let x=0;x<width;x++){
+    let n=0;
+    for(let y=0;y<height*.62;y++){
+      const p=4*(y*width+x);
+      if(data[p+3]>=128 && greenPixel(data[p],data[p+1],data[p+2]))n++;
+    }
+    columns[x+1]=columns[x]+n;
+  }
+  const radius=Math.max(3,Math.round(width*.041));
+  const density=Array.from({length:width},(_,x)=>
+    columns[Math.min(width,x+radius+1)]-columns[Math.max(0,x-radius)]);
+  const peaks=[];
+  for(let x=1;x<width-1;x++){
+    if(density[x]>density[x-1] && density[x]>=density[x+1] && density[x]>radius*height*.09)peaks.push(x);
+  }
+  const plants=[];
+  for(const x of peaks.sort((a,b)=>density[b]-density[a])){
+    if(plants.some(other=>Math.abs(other-x)<width*.18 ||
+      Math.min(...density.slice(Math.min(x,other),Math.max(x,other)+1))>=density[x]*.50))continue;
+    plants.push(x);
+  }
+  plants.sort((a,b)=>a-b);
+  if(plants.length<2 || plants.at(-1)-plants[0]<width*.29)return [0,width];
+  const cuts=plants.slice(1).map((x,i)=>{
+    const last=plants[i],low=Math.min(...density.slice(last,x+1));
+    return Math.round((density.indexOf(low,last)+density.lastIndexOf(low,x))/2);
+  });
+  return [0,...cuts,width];
+}
 export function rowBounds({width,height,data},expected=0){
   if(expected){
     if(!Number.isSafeInteger(expected)||expected<1||width/expected<64)throw Error('Use a wider, sharper photo or include fewer plants.');
@@ -118,7 +151,13 @@ export function rowBounds({width,height,data},expected=0){
     }
   }
   if(!runs.length)throw Error('No clear foliage groups. Frame one row in daylight.');
-  return [0,...runs.slice(1).map(([x],i)=>Math.round((runs[i][1]+x)/2)),width];
+  const gaps=[0,...runs.slice(1).map(([x],i)=>Math.round((runs[i][1]+x)/2)),width];
+  // On a long row, prefer actual gaps. In closer views suppress small
+  // fragments and retain the boundaries of the dominant crowns.
+  if(runs.length>=4)return gaps;
+  const crowns=canopyGaps({width,height,data});
+  if(crowns.length===gaps.length)return gaps;
+  return crowns.length>2 ? crowns : gaps;
 }
 // Retry an ambiguous row segment at canopy scale. Keep the original frame
 // for measurements so cropping does not remove the soil or change the count.
