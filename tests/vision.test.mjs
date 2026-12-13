@@ -78,7 +78,7 @@ test('calibration stores just numeric reference pairs and can be cleared',t=>{
   find('[data-clear]').onclick();
   assert.equal(store.size,0);
 });
-import {analyzeRow,rowBounds} from '../assets/photo.js';
+import {analyzeFrame,analyzeRow,rowBounds} from '../assets/photo.js';
 import {assignments,destinations} from '../assets/scan-review.js';
 
 test('wide view separates spaced canopies and checks each tomato independently',async()=>{
@@ -139,4 +139,26 @@ test('conflicting soil regions give no moisture estimate',()=>{
   const image=frame(),dry=frame({soil:135});
   for(let y=208;y<300;y++)image.data.set(dry.data.subarray(y*1440,y*1440+720),y*1440);
   assert.equal(analyzePixels(image,'growing').moisture,null);
+});
+test('one plant in a wide photo uses the same analysis resolution as a close-up',async t=>{
+  const widths=[];
+  const globals={
+    document:{createElement(){
+      return {getContext:()=>({drawImage(){},getImageData(x,y,w){widths.push(w);return frame();}})};
+    }},
+    Worker:class {
+      postMessage(){this.onmessage({data:{scores:{sapling:.46,growing:.34,fruiting:.31,other:.28}}});}
+      terminate(){}
+    }
+  };
+  for(const [key,value] of Object.entries(globals)){
+    const prior=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>prior?Object.defineProperty(globalThis,key,prior):delete globalThis[key]);
+  }
+  const image={naturalWidth:1920,naturalHeight:1080};
+  const first=await analyzeFrame(image);
+  const [second]=await analyzeFrame(image,{wide:true});
+  assert.deepEqual(widths,[640,1280,640]);
+  assert.deepEqual(second,first);
 });

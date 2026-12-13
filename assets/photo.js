@@ -23,7 +23,28 @@ export async function analyzeFrame(source, {signal, onStatus, wide=false, expect
     if (!context) throw Error('Unable to read the image. Try a smaller photo.');
     context.drawImage(source, 0, 0, canvas.width, canvas.height);
     pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-    if(wide)return await analyzeRow(pixels,{signal,onStatus,expected});
+    if(wide){
+      const bounds=rowBounds(pixels,expected);
+      // A row containing one plant should give exactly the same result as
+      // single mode. Reuse the source photo before its object URL is revoked.
+      if(bounds.length===2 && source.naturalWidth){
+        pixels.data.fill(0);
+        canvas.width=canvas.height=0;
+        return [await analyzeFrame(source,{signal,onStatus})];
+      }
+      const cropPixels=(left,right)=>{
+        const tile=document.createElement('canvas');
+        const factor=Math.min(1,640/Math.max(right-left,canvas.height));
+        tile.width=Math.max(1,Math.round((right-left)*factor));
+        tile.height=Math.max(1,Math.round(canvas.height*factor));
+        try{
+          const ctx=tile.getContext('2d',{willReadFrequently:true});
+          ctx.drawImage(canvas,left,0,right-left,canvas.height,0,0,tile.width,tile.height);
+          return ctx.getImageData(0,0,tile.width,tile.height);
+        }finally{tile.width=tile.height=0;}
+      };
+      return await analyzeRow(pixels,{signal,onStatus,bounds,cropPixels});
+    }
     const stage=await identifyTomato(pixels,signal,onStatus);
     if (signal?.aborted) throw cancelled();
     return analyzePixels(pixels,stage);
@@ -99,27 +120,27 @@ export function rowBounds({width,height,data},expected=0){
   if(!runs.length)throw Error('No clear foliage groups. Frame one row in daylight.');
   return [0,...runs.slice(1).map(([x],i)=>Math.round((runs[i][1]+x)/2)),width];
 }
-export async function analyzeRow(frame,{signal,onStatus,expected=0},identify=identifyTomato){
-  const bounds=rowBounds(frame,expected), readings=[];
+export async function analyzeRow(frame,{signal,onStatus,expected=0,bounds=rowBounds(frame,expected),cropPixels},identify=identifyTomato){
+  const readings=[];
   const height=frame.height;
   for(let i=1;i<bounds.length;i++){
     const width=bounds[i]-bounds[i-1];
-    const data=new Uint8ClampedArray(width*height*4);
+    const crop=cropPixels ? cropPixels(bounds[i-1],bounds[i]) :
+      {width,height,data:new Uint8ClampedArray(width*height*4)};
     try{
       if(signal?.aborted)throw cancelled();
       onStatus?.('Checking plant '+i+' of '+(bounds.length-1)+' from the left…');
-      for(let y=0;y<height;y++){
+      if(!cropPixels)for(let y=0;y<height;y++){
         const offset=(y*frame.width+bounds[i-1])*4;
-        data.set(frame.data.subarray(offset,offset+width*4),y*width*4);
+        crop.data.set(frame.data.subarray(offset,offset+width*4),y*width*4);
       }
-      const crop={width,height,data};
       const stage=await identify(crop,signal,onStatus);
       if(signal?.aborted)throw cancelled();
       readings.push(analyzePixels(crop,stage));
     }catch(err){
       if(err.name==='AbortError')throw err;
       throw Error('Plant '+i+' of '+(bounds.length-1)+' from left. '+err.message+' Check the row count or scan separately.');
-    }finally{data.fill(0);}
+    }finally{crop.data.fill(0);}
   }
   return readings;
 }

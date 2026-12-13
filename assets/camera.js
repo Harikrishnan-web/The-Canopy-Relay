@@ -212,7 +212,7 @@ export function setupCamera(container, acceptReading, beginScan=()=>{}, onMeasur
   };
   find('[data-stop]').onclick = stop;
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && session) stop();
+    if (document.hidden && session && open.disabled) stop();
   });
   window.addEventListener('pagehide', stop);
   return {stop,inspect};
