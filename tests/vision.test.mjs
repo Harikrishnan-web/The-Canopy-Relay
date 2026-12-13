@@ -162,3 +162,17 @@ test('one plant in a wide photo uses the same analysis resolution as a close-up'
   assert.deepEqual(widths,[640,1280,640]);
   assert.deepEqual(second,first);
 });
+test('ambiguous wide segments get a foliage-only second check without losing soil data',async()=>{
+  const image=frame();
+  const calls=[];
+  const [reading]=await analyzeRow(image,{expected:1},async crop=>{
+    calls.push(crop);
+    if(calls.length===1)throw Error('Tomato plant not confirmed.');
+    return 'growing';
+  });
+  assert.equal(calls.length,2);
+  assert.ok(calls[1].height<image.height);
+  assert.ok(calls.every(crop=>crop.data.every(n=>!n)));
+  assert.equal(reading.leaves,6);
+  assert.equal(reading.moisture,analyzePixels(image,'growing').moisture);
+});

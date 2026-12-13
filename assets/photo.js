@@ -101,14 +101,14 @@ export function rowBounds({width,height,data},expected=0){
   }
   const runs=[];
   let start=-1,last=-1;
-  const gap=Math.max(5,Math.round(width*.018));
+  const gap=Math.max(5,Math.round(width*.026));
   for(let x=0;x<width;x++){
     let green=0;
     for(let y=0;y<height;y++){
       const p=4*(y*width+x);
       if(data[p+3]>=128 && greenPixel(data[p],data[p+1],data[p+2]))green++;
     }
-    if(green>height*.032){
+    if(green>height*.018){
       if(start<0)start=x;
       last=x;
     }
@@ -119,6 +119,42 @@ export function rowBounds({width,height,data},expected=0){
   }
   if(!runs.length)throw Error('No clear foliage groups. Frame one row in daylight.');
   return [0,...runs.slice(1).map(([x],i)=>Math.round((runs[i][1]+x)/2)),width];
+}
+// Retry an ambiguous row segment at canopy scale. Keep the original frame
+// for measurements so cropping does not remove the soil or change the count.
+async function identifySection(frame,identify,signal,onStatus){
+  try{return await identify(frame,signal,onStatus);}
+  catch(error){
+    if(!/Tomato plant not confirmed|Growth stage is unclear/.test(error.message))throw error;
+    const {width,height,data}=frame;
+    const columns=new Uint32Array(width), rows=new Uint32Array(height);
+    let green=0;
+    for(let i=0;i<width*height;i++){
+      const j=i*4;
+      if(data[j+3]>=128 && greenPixel(data[j],data[j+1],data[j+2])){
+        columns[i%width]++;rows[Math.floor(i/width)]++;green++;
+      }
+    }
+    if(green<width*height*.012)throw error;
+    function span(bins){
+      let start=0,end=bins.length,n=green*.01,m=n;
+      while((n-=bins[start])>0)start++;
+      while((m-=bins[end-1])>0)end--;
+      const pad=Math.ceil((end-start)*.08);
+      return [Math.max(0,start-pad),Math.min(bins.length,end+pad)];
+    }
+    const [left,right]=span(columns),[top,bottom]=span(rows);
+    const w=right-left,h=bottom-top;
+    if(w<48||h<48||w*h>width*height*.95)throw error;
+    const pixels=new Uint8ClampedArray(w*h*4);
+    try{
+      for(let y=0;y<h;y++){
+        const offset=((top+y)*width+left)*4;
+        pixels.set(data.subarray(offset,offset+4*w),4*y*w);
+      }
+      return await identify({width:w,height:h,data:pixels},signal,onStatus);
+    }finally{pixels.fill(0);}
+  }
 }
 export async function analyzeRow(frame,{signal,onStatus,expected=0,bounds=rowBounds(frame,expected),cropPixels},identify=identifyTomato){
   const readings=[];
@@ -134,7 +170,7 @@ export async function analyzeRow(frame,{signal,onStatus,expected=0,bounds=rowBou
         const offset=(y*frame.width+bounds[i-1])*4;
         crop.data.set(frame.data.subarray(offset,offset+width*4),y*width*4);
       }
-      const stage=await identify(crop,signal,onStatus);
+      const stage=await identifySection(crop,identify,signal,onStatus);
       if(signal?.aborted)throw cancelled();
       readings.push(analyzePixels(crop,stage));
     }catch(err){
