@@ -3,19 +3,20 @@
 <header><div class="top"><a class="brand" href="./index.html"><svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#logo"/></svg>Canopy Relay</a><nav aria-label="Main navigation"><a  href="./index.html"><svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#grid"/></svg>Overview</a><a aria-current="page" href="./admin.html"><svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#sliders"/></svg>Admin</a><a id="scanLink" href="./scan.html" hidden>Image scan</a></nav></div></header><main><div class="page-head"><div><h1>Administration</h1></div></div><p id="notice" role="status">Connecting to Firebase…</p>
 <form class="panel login" id="login" method="post" hidden><div class="login-art" id="loginArt" aria-hidden="true"></div><div class="login-fields"><h2>Admin sign-in</h2><label>Password<input type="password" name="password" autocomplete="current-password" required></label><button class="primary">Sign in</button></div></form><button id="logout" hidden>Sign out</button>
 <template id="layoutFields">
-  <p class="bed-note">Each bed has 2 verticals. Bed 1 holds V1 and V2, Bed 2 holds V3 and V4, and so on.</p>
+  <p class="bed-note">Set the beds and total plants in each vertical. Plants are divided evenly, with any extra plants in the first beds. Bed numbers restart at 1 in each vertical.</p>
   <div class="formgrid">
     <label>Number of verticals
       <input name="verticals" type="number" inputmode="numeric" min="1" step="1" required>
     </label>
-    <label>Plant counts
+    <label>Layout
       <select name="countMode">
         <option value="individual">Set each vertical</option>
-        <option value="uniform">Same count for all</option>
+        <option value="uniform">Same for all verticals</option>
       </select>
     </label>
   </div>
-  <label class="shared-count" hidden>Plants per vertical
+  <label class="shared-count" hidden>Beds per vertical<input name="bedsPerVertical" type="number" min="1" inputmode="numeric" required disabled></label>
+  <label class="shared-count" hidden>Total plants per vertical
     <input name="perVertical" type="number" inputmode="numeric" min="1" step="1" required disabled>
   </label>
   <div class="formgrid vertical-counts"></div>
@@ -36,7 +37,7 @@
     </form><section class="panel"><h2>Dashboard scanner</h2><p>Allow visitors to scan live video or photos and submit readings with a password.</p><label class="switch"><input type="checkbox" role="switch" id="toggle" disabled> Enable public scanner</label><p>Images stay on the device. Only readings are saved to Firebase.</p></section></div>
 <section class="panel"><h2>Farm layout &amp; readings</h2><label>Farm<select id="farm"></select></label><form id="resize" hidden>
   <div class="layout-settings"></div>
-  <p>Reducing the layout hides outlying positions. Expanding it restores their readings.</p>
+  <p>Changing beds regroups existing plant IDs. Reducing the layout hides outlying positions. Expanding it restores their readings.</p>
   <button type="submit">Update layout</button>
 </form><details id="deleteArea" hidden><summary>Delete selected farm</summary><form id="removeFarm" method="post"><h3 id="removeTitle"></h3><p>This permanently removes the farm and all its plant readings.</p><label>Deletion password<input name="password" type="password" required autocomplete="off"></label><button class="danger">Delete farm permanently</button></form></details><div id="pendingRemovals"></div><div id="reportTools" class="report-tools" hidden>
   <button type="button" id="report" disabled>Download report</button>
@@ -45,10 +46,10 @@
   <small id="reportPeriod" role="status"></small>
 </div><p class="field-note">Open a vertical, then select a plant to edit it individually or choose <strong>Same for all plants</strong> to enter shared readings.</p><div id="racks"></div></section></div></main><dialog id="detail" aria-labelledby="detailTitle"><div class="dialog-head"><h2 id="detailTitle">Plant reading</h2><button id="closeDetail" aria-label="Close">&times;</button></div><div id="detailBody"></div><section id="scanner" hidden><h3>Scan this plant</h3><div id="capture"></div></section><form id="reading" hidden><p class="field-note">Save any reading, even health alone. Blank fields keep their previous values.</p>
 <div class="formgrid">
-  <label>Bed no.<input name="bed" type="number" readonly></label>
+  <label>Bed no.<input name="bed" type="text" readonly placeholder="All beds"></label>
   <label>Vertical no.<input id="readingVertical" type="number" readonly></label>
   <label>Observation date<input name="date" type="date"></label>
-  <label>Number of leaves<input name="leaves" type="number" inputmode="numeric" min="0"></label>
+  <label>Visible green leaflets<input name="leaves" type="number" inputmode="numeric" min="0"></label>
   <label>Growth stage<select name="stage"><option value="">Unrecorded</option><option>sapling</option><option>growing</option><option>fruiting</option></select></label>
   <label>Health (%)<input name="health" type="number" inputmode="numeric" min="0" max="100"></label>
   <label>Moisture (%)<input name="moisture" type="number" inputmode="numeric" min="0" max="100"></label>

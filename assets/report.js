@@ -21,7 +21,7 @@ export function* reportRows(farm, docs, since=0) {
     for (let n = 1; n <= size; n++) {
       const id = slot(v,n), p = records.get(id) || {};
       if(!inPeriod(p,since))continue;
-      yield [observationDate(p), p.bed ?? bedFor(v), v, n, p.leaves, p.stage, p.health, p.moisture,
+      yield [observationDate(p), legacy ? (p.bed ?? 1) : bedFor(farm,v,n), v, n, p.leaves, p.stage, p.health, p.moisture,
         p.count, p.disease, farm.name, id, p.source];
     }
   }

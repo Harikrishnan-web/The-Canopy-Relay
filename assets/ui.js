@@ -1,6 +1,7 @@
+import {setupReview} from './scan-review.js';
 import {downloadReport,inPeriod} from './report.js';
 import {setupCamera} from './camera.js';
-import {verticalScores,bedFor,readingKeys,readFields,localDate,observationDate,layout,plantCount,positionInFarm,display,escape,validReading} from './model.js';
+import {verticalScores,bedCount,readingKeys,readFields,localDate,observationDate,layout,plantCount,positionInFarm,display,escape,validReading} from './model.js';
 import {plantArt} from './art.js';
 export const $=id=>document.getElementById(id);
 export const icon=n=>`<svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#${n}"/></svg>`;
@@ -8,10 +9,12 @@ export const cloud=import('./cloud.js');
 export function workspace({admin=false,onRender,onError}){
  let list=[],farm,docs=[],rows=[],stopPlants=()=>{},stopFarms=()=>{},stopToggle=()=>{},active=null,source='manual',generation=0,listenerKey=null;
  const dialog=$('detail'),form=$('reading');
- const camera=admin?setupCamera($('capture'),reading=>{
+ const review=admin?setupReview(form,item=>camera.inspect(item)):null;
+ const camera=admin?setupCamera($('capture'),(reading,results)=>{
    if(!active)return;
-   source='scan';fill({...reading,date:localDate()},true);
-   form.elements.stage.focus();
+   source='scan';review.load(results);
+   review.setRange(farm,expanded,active.bed);
+   form.querySelector('.scan-review').scrollIntoView({block:'nearest'});
  },undefined,measured=>{if(active)form.elements.moisture.value=measured;}):null;
  const requested = new URLSearchParams(location.search);
  let wanted = requested.get('farm'), target = requested.get('plant');
@@ -55,7 +58,7 @@ export function workspace({admin=false,onRender,onError}){
    catch(error){onError(error);}
    finally{exporting=false;reportState();$('report').textContent='Download report';}
  };
- function cancel(){camera?.stop();}
+ function cancel(){camera?.stop();review?.clear();}
  function close(){cancel();active=null;if(dialog.open)dialog.close();}
  function pageBar(label,number,total,size,v=0){
    if(total<=size)return '';
@@ -68,6 +71,14 @@ export function workspace({admin=false,onRender,onError}){
    </div>`;
  }
  function plantCard(p){return `<button type="button" class="plant" data-slot="${escape(p.id)}" aria-label="Inspect ${escape(p.id)}">${plantArt(p)}<span><strong>${escape(p.id)}</strong><span class="stage">${escape(p.stage||'Unrecorded')}</span><span class="health">${display(p.health,'%')} health</span><span class="bar"><i style="width:${Number.isFinite(p.health)?Math.max(0,Math.min(100,p.health)):0}%"></i></span><span class="plant-stats" title="Moisture, tomatoes and leaves">${icon('water')} ${display(p.moisture,'%')} ${icon('fruit')} ${display(p.count)} ${icon('plant')} ${display(p.leaves)}</span><span class="disease">${escape(p.disease||'No disease reading')}</span></span></button>`;}
+ function bedSections(plants){
+   const groups=new Map();
+   for(const p of plants){
+     if(!groups.has(p.bed))groups.set(p.bed,[]);
+     groups.get(p.bed).push(plantCard(p));
+   }
+   return [...groups].map(([bed,cards])=>`<section class="bed-group"><h3>Bed ${escape(bed)}</h3><div class="plants">${cards.join('')}</div></section>`).join('');
+ }
  function render(){
    reportState();
    if(farm?.verticals){
@@ -82,13 +93,13 @@ export function workspace({admin=false,onRender,onError}){
    const lanes=Array.from({length:Math.max(0,Math.min(rowSize,total-first+1))},(_,i)=>{
      const v=first+i, count=farm.verticals?plantCount(farm,v):legacy.length;
      const {score=null,observed=0}=scores.get(v)||{};
-     const open=expanded===v;
+     const open=expanded===v, beds=bedCount(farm,v);
      const art=plantArt({species:'tomato',stage:'growing',health:score});
      return `<article class="lane ${open?'expanded':''}">
        <button class="vertical-summary" type="button" data-expand="${v}" aria-expanded="${open}" aria-controls="positions-${v}">
          ${art}
          <span class="summary-body">
-           <strong>Bed ${bedFor(v)} · Vertical ${String(v).padStart(2,'0')}</strong>
+           <strong>Vertical ${String(v).padStart(2,'0')} · ${beds} ${beds===1?'bed':'beds'}</strong>
            <span class="average">Average health <b>${display(score,'%')}</b></span>
            <span class="bar"><i style="width:${score??0}%"></i></span>
            <small>${observed} of ${count} plants recorded</small>
@@ -99,19 +110,19 @@ export function workspace({admin=false,onRender,onError}){
          ${open?`
           ${admin&&farm.schema===2?`<button type="button" class="edit-group" data-group="${v}" ${loaded?'':'disabled'}>Same for all plants in V${v}</button>`:''}
           ${farm.verticals?pageBar('Plant',starts.get(v)||1,count,plantPageSize,v):''}
-          <div class="plants">${rows[0].map(plantCard).join('')}</div>`:''}
+          ${bedSections(rows[0])}`:''}
        </div>
      </article>`;
    });
    $('racks').innerHTML=pageBar('Vertical',first,total,rowSize)+lanes.join('');
    if(active?.bulk){
-     if(!savingGroup && (active.v>farm.verticals || plantCount(farm,active.v)!==active.count)){
+     if(!savingGroup && (active.v>farm.verticals || plantCount(farm,active.v)!==active.count || bedCount(farm,active.v)!==active.beds)){
        close();
        $('notice').textContent='The layout changed. Choose a vertical again.';
      }
    }else if(active){
      const current=rows.flat().find(p=>p.id===active.id);
-     if(!current)close();
+     if(!current || active.bed!==current.bed)close();
      else showDetails(current);
    }
    onRender(farm,rows,docs,{farmsReady,loaded});
@@ -194,12 +205,12 @@ export function workspace({admin=false,onRender,onError}){
    const group=e.target.closest('[data-group]');
    if(admin && group && loaded && farm?.schema===2){
      const v=Number(group.dataset.group),count=plantCount(farm,v);
-     active={bulk:true, v, count, farmId:farm.id, versions:new Map(docs.filter(p=>p.v===v).map(p=>[p.id,p.updatedAt]))};
+     active={bulk:true, v, count, beds:bedCount(farm,v), farmId:farm.id, versions:new Map(docs.filter(p=>p.v===v).map(p=>[p.id,p.updatedAt]))};
      form.reset();
-     form.elements.bed.value=bedFor(v);$('readingVertical').value=v;
+     form.elements.bed.value='';$('readingVertical').value=v;
      $('scanner').hidden=true;
      $('detailTitle').textContent='All plants in V'+v;
-     $('detailBody').textContent=farm.name+' · Bed '+bedFor(v)+' · V'+v+'-P1 through V'+v+'-P'+count;
+     $('detailBody').textContent=farm.name+' · All beds · V'+v+'-P1 through V'+v+'-P'+count;
      form.querySelector('.field-note').textContent='Only the values you enter will be applied to every plant in this vertical, including other pages. Leave a field blank to keep each plant’s current value.';
      form.elements.stage.options[0].textContent='Keep current stage';
      saveButton.textContent='Apply to all '+count+' plants';
@@ -210,6 +221,7 @@ export function workspace({admin=false,onRender,onError}){
    const button=e.target.closest('[data-slot]');if(!button)return;
    active=rows.flat().find(p=>p.id===button.dataset.slot);if(!active)return;
    const p=active;source='manual';listenerKey=farm.id;
+   if(admin)active.versions=new Map(docs.filter(d=>d.v===expanded).map(d=>[d.id,d.updatedAt]));
    showDetails(p);
    const writable=farm.schema===2;
    dialog.showModal();
@@ -223,6 +235,22 @@ export function workspace({admin=false,onRender,onError}){
  $('closeDetail').onclick=close;dialog.addEventListener('close',()=>{active=null;cancel();});
  if(admin)form.onsubmit=async e=>{
    e.preventDefault();if(!active)return;
+   if(review.active && source==='scan' && !active.bulk){
+     if(saveButton.disabled)return;
+     try{
+       const v=expanded,target=active;
+       const rows=review.plan(Number(active.id.split('-P')[1]),v);
+       if(!rows)return;
+       camera.stop();
+       savingGroup=true;saveButton.disabled=true;form.inert=true;
+       $('closeDetail').disabled=true;$('scanner').inert=true;
+       $('saveState').textContent='Saving '+rows.length+' plant readings…';
+       await (await cloud).submitScan(listenerKey,v,rows,target.versions);
+       if(active===target){close();$('notice').textContent='Scan saved for '+rows.length+' plant(s).';}
+     }catch(err){$('saveState').textContent=err.message;}
+     finally{savingGroup=false;saveButton.disabled=false;form.inert=false;$('closeDetail').disabled=false;$('scanner').inert=false;}
+     return;
+   }
    camera.stop();
    const data=readFields(form);
    if(active.bulk)delete data.bed;

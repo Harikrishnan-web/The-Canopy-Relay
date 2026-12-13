@@ -1,4 +1,4 @@
-import {plantCount,slot} from './model.js';
+import {plantCount,slot,bedFor,bedCount,validReading} from './model.js';
 import {firebaseConfig,appCheckSiteKey} from './config.js';
 import {initializeApp,deleteApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth,signInWithEmailAndPassword,initializeAuth,inMemoryPersistence,signOut,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
@@ -21,13 +21,11 @@ export const readings=(id,fn,fail)=>onSnapshot(collection(db,'farms',id,'plants'
 const settings=doc(db,'settings','scanner');
 export const toggleChanges=(fn,fail)=>onSnapshot(settings,{includeMetadataChanges:true},s=>fn(!s.metadata.fromCache&&!s.metadata.hasPendingWrites&&s.data()?.enabled===true),fail);
 export const toggle=enabled=>setDoc(settings,{enabled});
-export function createFarm(name,location,verticals,perVertical,counts) {
-  const data = {name,location,verticals,perVertical,isPublic:true,schema:2};
-  if (counts) data.counts = counts;
-  return addDoc(collection(db,'farms'),data);
+export function createFarm(name,location,dimensions) {
+  return addDoc(collection(db,'farms'),{name,location,...dimensions,isPublic:true,schema:2});
 }
-export function resize(id,verticals,perVertical,counts) {
-  return updateDoc(doc(db,'farms',id),{verticals,perVertical,counts:counts ?? deleteField()});
+export function resize(id,dimensions) {
+  return updateDoc(doc(db,'farms',id),{counts:deleteField(),bedCounts:deleteField(),...dimensions});
 }
 export async function save(id,key,data,source,previous){
  return saveReading(db,id,key,data,source,previous);
@@ -36,6 +34,9 @@ async function saveReading(database,id,key,data,source,previous){
  const ref=doc(database,'farms',id,'plants',key);
  const [v,p]=key.slice(1).split('-P').map(Number);
  return runTransaction(database,async tx=>{
+   const layout=(await tx.get(doc(database,'farms',id))).data();
+   if(!layout?.isPublic || v>layout.verticals || p>plantCount(layout,v) || data.bed!==bedFor(layout,v,p))
+     throw Error('This reading changed location. Select the plant again.');
    const snap=await tx.get(ref);
    const current=snap.data()?.updatedAt;
    if(current ? !previous || !current.isEqual(previous) : !!previous)throw Error('This reading changed. Reopen the plant to use the latest values.');
@@ -44,7 +45,7 @@ async function saveReading(database,id,key,data,source,previous){
 }
 // Transactions include every configured position, independent of the visible page.
 // Read the layout and all versions before writing to avoid overwriting a concurrent edit.
-export async function saveVertical({farmId,v,count,versions},data,progress) {
+export async function saveVertical({farmId,v,count,beds,versions},data,progress) {
   const farm=doc(db,'farms',farmId);
   let saved=0;
   try {
@@ -53,14 +54,14 @@ export async function saveVertical({farmId,v,count,versions},data,progress) {
       const refs=Array.from({length:size},(_,i)=>doc(farm,'plants',slot(v,saved+i+1)));
       await runTransaction(db,async tx=>{
         const layout=(await tx.get(farm)).data();
-        if(!layout?.isPublic || v>layout.verticals || plantCount(layout,v)!==count)
+        if(!layout?.isPublic || v>layout.verticals || plantCount(layout,v)!==count || bedCount(layout,v)!==beds)
           throw Error('Layout changed. Reopen the vertical.');
         const snapshots=await Promise.all(refs.map(ref=>tx.get(ref)));
         snapshots.forEach((snap,i)=>{
           const previous=versions.get(snap.id), current=snap.data()?.updatedAt;
           if(current ? !previous || !current.isEqual(previous) : !!previous)
             throw Error(snap.id+' changed. Reopen the vertical to review the latest readings.');
-          tx.set(refs[i],{...data,v,p:saved+i+1,source:'manual',updatedAt:serverTimestamp()},{merge:true});
+          tx.set(refs[i],{...data,v,p:saved+i+1,bed:bedFor(layout,v,saved+i+1),source:'manual',updatedAt:serverTimestamp()},{merge:true});
         });
       });
       saved+=size;
@@ -82,11 +83,43 @@ async function withPassword(email,password,operation) {
     return await operation(getFirestore(isolated));
   } finally { await deleteApp(isolated); }
 }
-export const readSlot=async(id,key)=>(await getDocFromServer(doc(db,'farms',id,'plants',key))).data();
-export const submitScan=(id,key,data,password,previous)=>withPassword(
-  'scan-submit@the-leaf-doctor.firebaseapp.com',password,
-  database=>saveReading(database,id,key,data,'scan',previous)
-);
+export async function readVersions(id,v){
+  const snap=await getDocsFromServer(query(collection(db,'farms',id,'plants'),where('v','==',v)));
+  return new Map(snap.docs.map(d=>[d.id,d.data().updatedAt]));
+}
+export function submitScan(id,v,rows,versions,password){
+  const write=database=>writeScan(database,id,v,rows,versions);
+  return password===undefined ? write(db) : withPassword(
+    'scan-submit@the-leaf-doctor.firebaseapp.com',password,write);
+}
+async function writeScan(database,id,v,rows,versions){
+  const farm=doc(database,'farms',id);
+  let saved=0;
+  try{
+    while(saved<rows.length){
+      const part=rows.slice(saved,saved+100);
+      await runTransaction(database,async tx=>{
+        const layout=(await tx.get(farm)).data();
+        if(!layout?.isPublic || v>layout.verticals || part.some(({p,data})=>
+          !validReading(data) || p>plantCount(layout,v) || bedFor(layout,v,p)!==data.bed))
+          throw Error('Layout changed. Choose the bed again.');
+        const refs=part.map(({p})=>doc(farm,'plants',slot(v,p)));
+        const snapshots=await Promise.all(refs.map(ref=>tx.get(ref)));
+        snapshots.forEach((snap,i)=>{
+          const current=snap.data()?.updatedAt, previous=versions.get(snap.id);
+          if(current ? !previous || !current.isEqual(previous) : !!previous)
+            throw Error('This reading changed at '+snap.id+'. Review the latest readings before trying again.');
+          const {p,data}=part[i];
+          tx.set(refs[i],{...data,v,p,source:'scan',updatedAt:serverTimestamp()},{merge:true});
+        });
+      });
+      saved+=part.length;
+    }
+  }catch(error){
+    if(!saved)throw error;
+    throw Error(saved+' plants saved. Check the remaining positions. '+error.message);
+  }
+}
 export const pendingDeletions=(fn,fail)=>onSnapshot(query(collection(db,'farms'),where('deleting','==',true)),s=>fn(s.docs.map(d=>({id:d.id,name:d.data().name}))),fail);
 export async function removeFarm(id,password){
   const approval=doc(db,'deleteApprovals',id),farm=doc(db,'farms',id);

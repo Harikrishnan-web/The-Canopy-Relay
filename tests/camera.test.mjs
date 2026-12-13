@@ -88,3 +88,13 @@ test('denying permission offers native capture and file selection', async t => {
     assert.equal(input.click.mock.callCount(), 1);
   }
 });
+test('wide live mode captures on demand and stops video after row analysis',async t=>{
+  const {find,review,track}=camera(t);
+  find('[data-mode]').value='row';
+  find('[data-mode]').onchange();
+  await find('[data-open]').onclick();
+  assert.equal(find('[data-accept]').textContent,'Scan this row');
+  await find('[data-accept]').onclick();
+  assert.equal(review.mock.calls[0].arguments[1].length,1);
+  assert.equal(track.stop.mock.callCount(),1);
+});

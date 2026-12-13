@@ -1,4 +1,3 @@
-import {bedFor} from './model.js';
 import {$,cloud,workspace} from './ui.js';
 import {rackArt} from './art.js';
 $('loginArt').innerHTML=rackArt();
@@ -9,18 +8,25 @@ const validSize = n => Number.isSafeInteger(n) && n > 0;
 function layoutEditor(form) {
   const pageSize = 12;
   form.querySelector('.layout-settings').append($('layoutFields').content.cloneNode(true));
-  const {verticals, perVertical, countMode} = form.elements;
+  const {verticals, perVertical, bedsPerVertical, countMode} = form.elements;
   const grid = form.querySelector('.vertical-counts');
   const pages = form.querySelector('.count-pages');
   const previous = pages.querySelector('[data-page="-1"]');
   const next = pages.querySelector('[data-page="1"]');
   let start = 1;
   let draft = {};
-  let sharedDefault;
+  let sharedDefault, sharedBeds, bedDraft;
 
+  function distribution(n,b){
+    if(b>n)return 'Each bed needs at least one plant.';
+    const each=Math.floor(n/b), extra=n%b;
+    return extra ? extra+' × '+(each+1)+' plants, '+(b-extra)+' × '+each+' plants' :
+      each+' plant'+(each===1?'':'s')+' per bed';
+  }
   function draw() {
     const individual = countMode.value === 'individual';
     const size = individual && validSize(verticals.valueAsNumber) ? verticals.valueAsNumber : 0;
+    bedsPerVertical.disabled = bedsPerVertical.parentElement.hidden = individual;
     perVertical.disabled = individual;
     perVertical.parentElement.hidden = individual;
     grid.hidden = !size;
@@ -28,20 +34,35 @@ function layoutEditor(form) {
     if (start > size) start = 1;
     const end = Math.min(size, start + pageSize - 1);
     for (let v = start; v <= end; v++) {
-      const label = document.createElement('label');
-      label.textContent = 'Bed ' + bedFor(v) + ' · V' + v + ' plants';
-      const field = document.createElement('input');
-      field.type = 'number';
-      field.setAttribute('aria-label', 'Vertical ' + v + ' plants');
-      field.inputMode = 'numeric';
-      field.min = '1';
-      field.step = '1';
-      field.required = true;
-      field.name = 'count-' + v;
-      field.value = draft[v] ?? sharedDefault ?? '';
-      field.oninput = () => { draft[v] = field.value; };
-      label.append(field);
-      grid.append(label);
+      const row = document.createElement('fieldset');
+      const title = document.createElement('legend');
+      title.textContent = 'Vertical ' + v;
+      row.append(title);
+      function input(key, text, state, fallback) {
+        const label = document.createElement('label');
+        label.textContent = text;
+        const field = document.createElement('input');
+        field.type = 'number';
+        field.inputMode = 'numeric';
+        field.min = '1';
+        field.required = true;
+        field.name = key + '-' + v;
+        field.value = state[v] ?? fallback ?? '';
+        field.oninput = () => { state[v] = field.value; preview(); };
+        label.append(field);
+        row.append(label);
+        return field;
+      }
+      const beds = input('beds','Beds',bedDraft,sharedBeds);
+      const plants = input('count','Total plants',draft,sharedDefault);
+      const hint = document.createElement('small');
+      function preview(){
+        const b=beds.valueAsNumber, n=plants.valueAsNumber;
+        hint.textContent = validSize(b) && validSize(n) ? distribution(n,b) : '';
+      }
+      preview();
+      row.append(hint);
+      grid.append(row);
     }
     pages.hidden = size <= pageSize;
     pages.querySelector('output').textContent = start + '–' + end + ' of ' + size;
@@ -55,6 +76,7 @@ function layoutEditor(form) {
   countMode.onchange = () => {
     if (countMode.value === 'individual' && validSize(perVertical.valueAsNumber)) {
       sharedDefault = perVertical.valueAsNumber;
+      sharedBeds = bedsPerVertical.valueAsNumber;
     }
     draw();
   };
@@ -62,8 +84,11 @@ function layoutEditor(form) {
   function load(farm) {
     start = 1;
     draft = {...farm?.counts};
+    bedDraft = {...farm?.bedCounts};
+    sharedBeds = farm?.bedsPerVertical ?? 1;
+    bedsPerVertical.value = sharedBeds;
     verticals.value = farm?.verticals ?? '';
-    countMode.value = farm && !farm.counts ? 'uniform' : 'individual';
+    countMode.value = farm && !farm.counts && !farm.bedCounts ? 'uniform' : 'individual';
     perVertical.value = farm?.perVertical ?? '';
     sharedDefault = farm?.perVertical;
     draw();
@@ -77,33 +102,36 @@ function layoutEditor(form) {
       if (!validSize(count) || !Number.isSafeInteger(size * count)) {
         throw Error('Enter a whole plant count that can be represented accurately.');
       }
-      return {size, count};
+      const beds = bedsPerVertical.valueAsNumber;
+      if(!validSize(beds) || beds>count)throw Error('Enter at least one plant per bed.');
+      return {verticals:size, perVertical:count, bedsPerVertical:beds};
     }
-
-    // A shared default can cover unedited verticals after switching from uniform mode.
-    const counts = {};
-    let total = sharedDefault ? size * sharedDefault : 0;
-    function invalidCount(v) {
-      start = Math.floor((v - 1) / pageSize) * pageSize + 1;
+    const counts={}, bedCounts={};
+    const base=sharedDefault ?? Number(draft[1]);
+    const baseBeds=validSize(sharedBeds) && sharedBeds<=base ? sharedBeds : 1;
+    let total=size*base;
+    function invalid(v,field){
+      start=Math.floor((v-1)/pageSize)*pageSize+1;
       draw();
-      form.elements['count-' + v].focus();
-      throw Error('Enter a positive whole plant count for vertical ' + v + '.');
+      form.elements[field+'-'+v].focus();
+      throw Error('Vertical '+v+' needs positive whole numbers and at least one plant in each bed.');
     }
-    for (const [key, value] of Object.entries(draft)) {
-      const v = Number(key);
-      if (!validSize(v) || v > size) continue;
-      const n = Number(value);
-      if (!validSize(n)) invalidCount(v);
-      counts[v] = n;
-      total += n - (sharedDefault ?? 0);
+    if(!sharedDefault){
+      for(let v=1;v<=size;v++)if(!(v in draft))invalid(v,'count');
     }
-    if (!sharedDefault) {
-      for (let v = 1; v <= size; v++) {
-        if (!(v in counts)) invalidCount(v);
-      }
+    for(const key of new Set([...Object.keys(draft),...Object.keys(bedDraft)])){
+      const v=Number(key);
+      if(!validSize(v)||v>size)continue;
+      const plants=Number(draft[v] ?? sharedDefault);
+      const beds=Number(bedDraft[v] ?? sharedBeds);
+      if(!validSize(plants))invalid(v,'count');
+      if(!validSize(beds)||beds>plants)invalid(v,'beds');
+      counts[v]=plants;
+      bedCounts[v]=beds;
+      total+=plants-base;
     }
-    if (!Number.isSafeInteger(total)) throw Error('The total number of plants exceeds numeric precision.');
-    return {size, count: sharedDefault ?? counts[1], counts};
+    if(!validSize(total))throw Error('The total number of plants exceeds numeric precision.');
+    return {verticals:size,perVertical:base,bedsPerVertical:baseBeds,counts,bedCounts};
   }
 
   load();
@@ -117,7 +145,7 @@ const ws=workspace({admin:true,onRender(f){
  if(f)$('removeTitle').textContent='Delete '+f.name+'?';
  if($('deleteArea').dataset.farm!==f?.id){$('deleteArea').open=false;$('removeFarm').reset();$('deleteArea').dataset.farm=f?.id||'';}
  $('resize').hidden=f?.schema!==2;
- const signature=f?JSON.stringify([f.id,f.verticals,f.perVertical,f.counts]):'';
+ const signature=f?JSON.stringify([f.id,f.verticals,f.perVertical,f.counts,f.bedsPerVertical,f.bedCounts]):'';
  if(f?.schema===2&&shownLayout!==signature)editors.resize.load(f);
  shownLayout=signature;
 },onError:e=>msg(e.message)});
@@ -157,17 +185,17 @@ for (const [id,editor] of Object.entries(editors)) {
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
     try {
-      const {size, count, counts} = editor.values();
+      const dimensions = editor.values();
       if (id === 'create') {
         const name = form.elements.namedItem('name').value.trim();
         if (!name) throw Error('Enter a farm name.');
-        const ref = await service.createFarm(name, form.elements.location.value.trim(), size, count, counts);
+        const ref = await service.createFarm(name, form.elements.location.value.trim(), dimensions);
         form.reset();
         editor.load();
         ws.select(ref.id);
         msg('Registered ' + name + '.');
       } else {
-        await service.resize(ws.farm.id, size, count, counts);
+        await service.resize(ws.farm.id, dimensions);
         msg('Farm layout updated.');
       }
     } catch (err) {

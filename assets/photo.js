@@ -1,5 +1,5 @@
 import {identifyTomato} from './identify.js';
-import {analyzePixels} from './vision.js';
+import {analyzePixels,greenPixel} from './vision.js';
 
 const maxBytes = 25 * 1024 * 1024;
 const allowedTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
@@ -7,13 +7,13 @@ const cancelled = () => new DOMException('Scan cancelled', 'AbortError');
 
 // Use an ordinary canvas so the same path works on mobile browsers without WebGPU,
 // OffscreenCanvas or a hardware-accelerated image decoder.
-export async function analyzeFrame(source, {signal, onStatus} = {}) {
+export async function analyzeFrame(source, {signal, onStatus, wide=false, expected=0} = {}) {
   if (signal?.aborted) throw cancelled();
   const width = source.videoWidth || source.naturalWidth || source.width;
   const height = source.videoHeight || source.naturalHeight || source.height;
   if (!width || !height) throw Error('Wait for the camera preview, then try again.');
 
-  const scale = Math.min(1, 480 / Math.max(width, height));
+  const scale = Math.min(1, (wide?1280:640) / Math.max(width, height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
@@ -23,6 +23,7 @@ export async function analyzeFrame(source, {signal, onStatus} = {}) {
     if (!context) throw Error('Unable to read the image. Try a smaller photo.');
     context.drawImage(source, 0, 0, canvas.width, canvas.height);
     pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    if(wide)return await analyzeRow(pixels,{signal,onStatus,expected});
     const stage=await identifyTomato(pixels,signal,onStatus);
     if (signal?.aborted) throw cancelled();
     return analyzePixels(pixels,stage);
@@ -32,7 +33,7 @@ export async function analyzeFrame(source, {signal, onStatus} = {}) {
   }
 }
 
-export async function analyzePhoto(file, {signal, onStatus} = {}) {
+export async function analyzePhoto(file, {signal, onStatus, wide=false, expected=0} = {}) {
   if (signal?.aborted) throw cancelled();
   if (!file?.size || file.size > maxBytes || (file.type && !allowedTypes.has(file.type.toLowerCase()))) {
     throw Error('Choose a JPEG, PNG, WebP or supported HEIC photo up to 25 MB.');
@@ -51,7 +52,7 @@ export async function analyzePhoto(file, {signal, onStatus} = {}) {
       image.onerror = () => reject(Error('This browser could not open the photo. Try a JPEG or take a new photo.'));
       image.src = url;
     });
-    return analyzeFrame(image, {signal, onStatus});
+    return analyzeFrame(image, {signal, onStatus,wide,expected});
   } finally {
     signal?.removeEventListener('abort', abort);
     image.onload = image.onerror = null;
@@ -67,5 +68,58 @@ export function scanGuidance(reading) {
     : reading.calibrated ? 'Moisture estimated using your sensor references.'
     : 'Moisture is a rough surface estimate. Calibrate below or enter a sensor reading.';
   const fruit = reading.count == null ? 'Fruit may be green or hidden. Count it manually.' : 'Check the visible red fruit count.';
-  return 'Tomato likely. Check the stage and visible leaf count. Hidden leaves may be missed. ' + fruit + ' ' + water;
+  return 'Tomato likely. Check each green leaflet on the diagram. Hidden or overlapping leaflets may be missed. Health describes visible color only. Symptoms are not a diagnosis. ' + fruit + ' ' + water;
+}
+
+// A wide frame is one horizontal row. Look for sustained gaps in the vertical
+// projection of the foliage. Only the operator can resolve touching canopies.
+export function rowBounds({width,height,data},expected=0){
+  if(expected){
+    if(!Number.isSafeInteger(expected)||expected<1||width/expected<64)throw Error('Use a wider, sharper photo or include fewer plants.');
+    return Array.from({length:expected+1},(_,i)=>Math.round(i*width/expected));
+  }
+  const runs=[];
+  let start=-1,last=-1;
+  const gap=Math.max(5,Math.round(width*.018));
+  for(let x=0;x<width;x++){
+    let green=0;
+    for(let y=0;y<height;y++){
+      const p=4*(y*width+x);
+      if(data[p+3]>=128 && greenPixel(data[p],data[p+1],data[p+2]))green++;
+    }
+    if(green>height*.032){
+      if(start<0)start=x;
+      last=x;
+    }
+    if(start>=0 && (x-last>=gap || x===width-1)){
+      if(last-start>=Math.max(18,width*.035))runs.push([start,last]);
+      start=-1;
+    }
+  }
+  if(!runs.length)throw Error('No clear foliage groups. Frame one row in daylight.');
+  return [0,...runs.slice(1).map(([x],i)=>Math.round((runs[i][1]+x)/2)),width];
+}
+export async function analyzeRow(frame,{signal,onStatus,expected=0},identify=identifyTomato){
+  const bounds=rowBounds(frame,expected), readings=[];
+  const height=frame.height;
+  for(let i=1;i<bounds.length;i++){
+    const width=bounds[i]-bounds[i-1];
+    const data=new Uint8ClampedArray(width*height*4);
+    try{
+      if(signal?.aborted)throw cancelled();
+      onStatus?.('Checking plant '+i+' of '+(bounds.length-1)+' from the left…');
+      for(let y=0;y<height;y++){
+        const offset=(y*frame.width+bounds[i-1])*4;
+        data.set(frame.data.subarray(offset,offset+width*4),y*width*4);
+      }
+      const crop={width,height,data};
+      const stage=await identify(crop,signal,onStatus);
+      if(signal?.aborted)throw cancelled();
+      readings.push(analyzePixels(crop,stage));
+    }catch(err){
+      if(err.name==='AbortError')throw err;
+      throw Error('Plant '+i+' of '+(bounds.length-1)+' from left. '+err.message+' Check the row count or scan separately.');
+    }finally{data.fill(0);}
+  }
+  return readings;
 }

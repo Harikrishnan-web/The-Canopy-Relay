@@ -207,3 +207,14 @@ input[readonly] { background:var(--canvas); color:var(--muted) }
 .calibration [data-saved], .calibration [data-tip] { color:var(--forest); font-weight:600 }
 .calibration input { max-width:12rem }
 .calibration button:disabled, .calibration input:disabled { cursor:default }
+.vertical-counts fieldset {min-width:0;margin:0;border:1px solid #d7e4da;border-radius:14px;padding:.5rem .85rem .8rem;display:grid;grid-template-columns:1fr 1fr;gap:.3rem .8rem}
+.vertical-counts legend {font-weight:700;padding:0 .3rem}
+.vertical-counts small {grid-column:1/-1;color:#456457}
+.bed-group {margin:1rem 0 0}
+.bed-group h3 {font-size:1rem;margin:.5rem 0;padding:.55rem .85rem;background:#edf5eb;border-radius:.65rem;color:#153e32}
+@media(max-width:850px){.formgrid.vertical-counts{grid-template-columns:1fr}}
+
+.scan-review {border:1px solid #d4e3d9;background:#f7fbf6;padding:1rem;border-radius:1rem;margin:1rem 0}
+.scan-review canvas {display:block;width:100%;max-width:26rem;height:auto;margin:.5rem auto;cursor:crosshair;touch-action:manipulation;border-radius:.65rem}
+.scan-review h3 {font-size:1.05rem;margin:0 0 .5rem}
+.scan-review p,[data-range]{display:block;font-size:.88rem;line-height:1.5;margin:.65rem 0;color:#355743}

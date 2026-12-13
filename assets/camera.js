@@ -4,7 +4,12 @@ import {display} from './model.js';
 
 export function setupCamera(container, acceptReading, beginScan=()=>{}, onMeasurement=()=>{}) {
   container.innerHTML = `
-    <p>Frame one tomato plant in even light. Separate overlapping leaves and show exposed soil at the bottom. The first scan loads about 20 MB from this site.</p>
+    <label>Camera framing<select data-mode><option value="single">One tomato plant</option><option value="row">Wide view · row of plants</option></select></label>
+    <div data-row-help hidden>
+      <p>Frame one row left to right, with gaps between plants. For touching plants, enter the count and center one plant in each equal section.</p>
+      <label>Plants in frame (optional)<input type="number" min="1" step="1" inputmode="numeric" data-expected placeholder="Detect automatically"></label>
+    </div>
+    <p>Use even light. Show separated leaflets and exposed soil at the bottom. The first scan loads about 20 MB from this site.</p>
     <div class="capture-actions">
       <button type="button" class="primary" data-open>Start live camera</button>
       <button type="button" data-upload>Choose photo</button>
@@ -21,7 +26,7 @@ export function setupCamera(container, acceptReading, beginScan=()=>{}, onMeasur
       <dl class="live-values">
         <div><dt>Stage</dt><dd></dd></div><div><dt>Health</dt><dd></dd></div>
         <div><dt>Moisture</dt><dd></dd></div><div><dt>Tomatoes</dt><dd></dd></div>
-        <div><dt>Visible leaves</dt><dd></dd></div><div><dt>Symptoms</dt><dd></dd></div>
+        <div><dt>Green leaflets</dt><dd></dd></div><div><dt>Symptoms</dt><dd></dd></div>
       </dl>
     </div>
     <p role="status" class="scan-feedback"></p>${calibrationMarkup}`;
@@ -30,6 +35,9 @@ export function setupCamera(container, acceptReading, beginScan=()=>{}, onMeasur
   const view = find('.viewfinder'), video = find('video'), accept = find('[data-accept]');
   const message = find('.scan-feedback'), fields = view.querySelectorAll('dd');
   const calibration=setupCalibration(find,onMeasurement);
+  const mode=find('[data-mode]'), expected=find('[data-expected]');
+  const framing=()=>({wide:mode.value==='row',expected:expected.value?Number(expected.value):0});
+  mode.onchange=()=>{stop();find('[data-row-help]').hidden=!framing().wide;};
   const history=[];
   let session, timer, latest, pendingStage, checking=false;
   const supportsCamera = !!navigator.mediaDevices?.getUserMedia && window.isSecureContext;
@@ -38,16 +46,16 @@ export function setupCamera(container, acceptReading, beginScan=()=>{}, onMeasur
 
   function stabilize(reading){
     if(history.length && history[0].stage!==reading.stage)history.length=0;
-    history.push({stage:reading.stage,leaves:reading.leaves,soilSignal:reading.soilSignal});
+    history.push({stage:reading.stage,soilSignal:reading.soilSignal});
     if(history.length>3)history.shift();
     if(history.length===3){
-      for(const key of ['leaves','soilSignal']){
+      for(const key of ['soilSignal']){
         const values=history.map(frame=>frame[key]);
         if(!values.every(Number.isFinite))continue;
         values.sort((a,b)=>a-b);
         // Smooth small changes only. A new framing or missing soil must never
         // reuse the previous plant's measurements.
-        if(values[2]-values[0]<=values[1]*.3)reading[key]=values[1];
+        reading[key]=values[2]-values[0]<=values[1]*.3 ? values[1] : null;
       }
     }
     return calibration.apply(reading);
@@ -76,9 +84,14 @@ export function setupCamera(container, acceptReading, beginScan=()=>{}, onMeasur
   }
   function review(reading) {
     stop();
+    const results=Array.isArray(reading)?reading:[reading];
+    for(const item of results)calibration.apply(item);
+    inspect(results[0]);
+    acceptReading(results[0],results);
+  }
+  function inspect(reading){
     calibration.attach(reading);
-    message.textContent = scanGuidance(reading);
-    acceptReading(reading);
+    message.textContent=scanGuidance(reading);
   }
   async function sample(run) {
     if (run.signal.aborted || checking) return;
@@ -126,7 +139,13 @@ export function setupCamera(container, acceptReading, beginScan=()=>{}, onMeasur
       if (run.signal.aborted) return;
       message.textContent = 'Looking for a plant…';
       beginScan();
-      await sample(run);
+      const row=framing().wide;
+      accept.textContent=row?'Scan this row':'Use readings';
+      find('.live-values').hidden=row;
+      if(row){
+        accept.disabled=false;
+        message.textContent='Hold still, then scan the entire row.';
+      }else await sample(run);
     } catch (error) {
       if (run.signal.aborted) return;
       stop();
@@ -146,15 +165,27 @@ export function setupCamera(container, acceptReading, beginScan=()=>{}, onMeasur
       const run = session = new AbortController();
       try {
         const reading = await analyzePhoto(file, {
-          signal:run.signal, onStatus:text=>{if (!run.signal.aborted) message.textContent = text;}
+          ...framing(),signal:run.signal, onStatus:text=>{if (!run.signal.aborted) message.textContent = text;}
         });
-        if (!run.signal.aborted) review(calibration.apply(reading));
+        if (!run.signal.aborted) review(reading);
       } catch (error) {
         if (!run.signal.aborted) message.textContent = error.message;
       }
     };
   }
   accept.onclick = async () => {
+    if(framing().wide && session){
+      const run=session;
+      accept.disabled=true;
+      try{
+        const results=await analyzeFrame(video,{...framing(),signal:run.signal,
+          onStatus:text=>{if(!run.signal.aborted)message.textContent=text;}});
+        if(!run.signal.aborted)review(results);
+      }catch(error){
+        if(!run.signal.aborted){message.textContent=error.message;accept.disabled=false;}
+      }
+      return;
+    }
     if(!latest || !session)return;
     const run=session, prior=latest;
     if(checking){
@@ -184,5 +215,5 @@ export function setupCamera(container, acceptReading, beginScan=()=>{}, onMeasur
     if (document.hidden && session) stop();
   });
   window.addEventListener('pagehide', stop);
-  return {stop};
+  return {stop,inspect};
 }

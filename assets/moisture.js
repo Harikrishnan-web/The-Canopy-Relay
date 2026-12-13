@@ -42,7 +42,11 @@ export function soilSignal({data,width,height},mask,light,leafLight,leafPixels){
   values.sort((a,b)=>a-b);
   const median=quantile(values,.5);
   if(quantile(values,.75)-quantile(values,.25)>median*.57)return null;
-  return median/ref;
+  // Reject mixed illumination and inconsistent substrates instead of
+  // averaging two very different apparent water levels.
+  const consistent=values.filter(v=>Math.abs(v-median)<=median*.24);
+  if(consistent.length<Math.ceil(values.length*.7))return null;
+  return quantile(consistent,.5)/ref;
 }
 
 export function validReferences({dry,wet}){

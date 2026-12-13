@@ -1,7 +1,29 @@
 export const stages = ['sapling', 'growing', 'fruiting'];
 export const blank = {stage:null, health:null, moisture:null, count:null, disease:null};
-// Each physical bed has two consecutive verticals, starting with V1 and V2.
-export const bedFor = vertical => Math.ceil(vertical / 2);
+// Bed numbers restart in each vertical. Plant IDs remain stable across regrouping.
+export function bedCount(farm,v) {
+  const beds=farm.bedCounts?.[v] ?? farm.bedsPerVertical ?? 1;
+  return Number.isSafeInteger(beds) && beds>0 && beds<=plantCount(farm,v) ? beds : 1;
+}
+export function totalBeds(farm) {
+  const base=farm.bedsPerVertical ?? 1;
+  return Object.keys(farm.bedCounts || {}).reduce((sum,v)=>
+    +v>=1 && +v<=farm.verticals ? sum+bedCount(farm,v)-base : sum,(farm.verticals||1)*base);
+}
+// Distribute any remainder one at a time to the earliest beds.
+export function bedRange(farm,v,bed) {
+  const total=plantCount(farm,v), beds=bedCount(farm,v);
+  const size=Math.floor(total/beds), extra=total%beds;
+  const start=(bed-1)*size+Math.min(bed-1,extra)+1;
+  return {start,end:start+size-1+Number(bed<=extra)};
+}
+export function bedFor(farm,v,p) {
+  const total=plantCount(farm,v), beds=bedCount(farm,v);
+  if(beds===1)return 1;
+  const size=Math.floor(total/beds), extra=total%beds;
+  const split=extra*(size+1);
+  return p<=split ? Math.ceil(p/(size+1)) : extra+Math.ceil((p-split)/size);
+}
 export const slot = (v,p) => `V${v}-P${p}`;
 export function plantCount(farm, vertical) {
   const count = farm.counts?.[vertical] ?? farm.perVertical;
@@ -26,7 +48,7 @@ export function readFields(form) {
 }
 export function validReading(p) {
   const whole = n => Number.isSafeInteger(n) && n >= 0;
-  return readingKeys.some(key => key !== 'date' && p[key] != null) &&
+  return readingKeys.some(key => key !== 'date' && key !== 'bed' && p[key] != null) &&
     (p.stage == null || stages.includes(p.stage)) &&
     [p.health,p.moisture].every(n=> n == null || (whole(n) && n <= 100)) &&
     (p.count == null || (whole(p.count) && p.count <= 9999)) &&
@@ -62,7 +84,7 @@ export function layout(farm, docs, first=1, limit=farm.verticals, starts=new Map
     const size=Math.min(pageSize,plantCount(farm,v)-start+1);
     return Array.from({length:size},(_,j)=>{
       const id=slot(v,start+j);
-      return {...blank,bed:bedFor(v),species:'tomato',...readings.get(id),id};
+      return {...blank,species:'tomato',...readings.get(id),bed:bedFor(farm,v,start+j),id};
     });
   });
 }

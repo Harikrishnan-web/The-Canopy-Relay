@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {verticalScores, farmMetrics, layout, plantCount, positionInFarm} from '../assets/model.js';
+import {bedCount,bedRange,bedFor,totalBeds,verticalScores, farmMetrics, layout, plantCount, positionInFarm} from '../assets/model.js';
 
 test('mixed verticals restart numbering and use the shared count for missing overrides', () => {
   const farm = {verticals: 3, perVertical: 2, counts: {'1': 1, '3': 3}};
@@ -61,4 +61,21 @@ test('vertical scores include zero and later pages but skip empty and removed po
   assert.equal(scores.get(1).observed,2);
   assert.equal(scores.get(2).score,75);
   assert.equal(scores.size,2);
+});
+test('bed numbers are local to a vertical and preserve original plant IDs',()=>{
+  const farm={verticals:3,perVertical:38,bedsPerVertical:2,bedCounts:{2:3,3:1},counts:{2:8}};
+  assert.equal(totalBeds(farm),6);
+  assert.deepEqual(bedRange(farm,1,2),{start:20,end:38});
+  const rows=layout(farm,[{id:'V2-P6',bed:7,health:77}]);
+  assert.deepEqual(rows[1].map(p=>p.bed),[1,1,1,2,2,2,3,3]);
+  assert.equal(rows[1][5].health,77);
+  assert.equal(rows[2][37].bed,1);
+  assert.equal(bedCount({verticals:24,perVertical:38},24),1);
+  for(let n=1;n<=60;n++)for(let beds=1;beds<=n;beds++){
+    const f={perVertical:n,bedsPerVertical:beds};
+    for(let p=1;p<=n;p++){
+      const {start,end}=bedRange(f,1,bedFor(f,1,p));
+      assert.ok(start<=p && p<=end);
+    }
+  }
 });

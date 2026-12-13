@@ -78,3 +78,65 @@ test('calibration stores just numeric reference pairs and can be cleared',t=>{
   find('[data-clear]').onclick();
   assert.equal(store.size,0);
 });
+import {analyzeRow,rowBounds} from '../assets/photo.js';
+import {assignments,destinations} from '../assets/scan-review.js';
+
+test('wide view separates spaced canopies and checks each tomato independently',async()=>{
+  const a=frame({leaves:3,soil:53}),b=frame({leaves:6,soil:91});
+  const width=720,height=300,data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(const [i,img] of [a,b].entries()){
+    data.set(img.data.subarray(y*1440,(y+1)*1440),(2*y+i)*1440);
+  }
+  const row={width,height,data};
+  assert.deepEqual(rowBounds(row),[0,360,720]);
+  assert.deepEqual(rowBounds(row,3),[0,240,480,720]);
+  const crops=[];
+  const results=await analyzeRow(row,{},async crop=>{crops.push(crop);return crops.length===1?'sapling':'growing';});
+  assert.deepEqual(results.map(r=>r.leaves),[3,6]);
+  assert.deepEqual(results.map(r=>r.stage),['sapling','growing']);
+  assert.ok(results[0].moisture>results[1].moisture);
+  assert.ok(crops.every(c=>c.data.every(n=>!n)));
+  await assert.rejects(analyzeRow(row,{},()=>{throw Error('Not tomato');}),/Plant 1 of 2/);
+});
+
+test('selected plants and entire beds map in order and filter out all diagram data',()=>{
+  const range={start:6,end:10};
+  const items=[{leaves:6,health:89,diagram:{}},{leaves:8,health:67,soilSignal:.1}];
+  const selected=destinations(range,'selected',0,'10,6,6');
+  assert.deepEqual(selected,[6,10]);
+  assert.deepEqual(destinations(range,'selected',0,'7-9'),[7,8,9]);
+  assert.deepEqual(destinations(range,'one',9),[9]);
+  assert.throws(()=>destinations(range,'selected',0,'3-7'));
+  assert.throws(()=>destinations(range,'selected',0,'7,11'));
+  const whole=destinations(range,'bed');
+  assert.deepEqual(whole,[6,7,8,9,10]);
+  assert.deepEqual(assignments(selected,items,1,'ordered',2),[
+    {p:6,data:{bed:2,leaves:6,health:89}},{p:10,data:{bed:2,leaves:8,health:67}}]);
+  assert.throws(()=>assignments(whole,items,0,'ordered',2));
+  assert.ok(assignments(whole,items,1,'repeat',2).every(r=>r.data.health===67));
+});
+
+test('small visible leaflets are retained, while brown soil outside the canopy is ignored',()=>{
+  const image=frame(),{data,width}=image;
+  function oval(x,y,rx,ry,rgb){
+    for(let i=-rx;i<=rx;i++)for(let j=-ry;j<=ry;j++){
+      if((i/rx)**2+(j/ry)**2<1)data.set(rgb,4*((y+j)*width+x+i));
+    }
+  }
+  for(const x of [30,330])oval(x,125,11,6,[40,135,47]);
+  const healthy=analyzePixels(image,'growing');
+  assert.equal(healthy.leaves,8);
+  assert.equal(healthy.health,100);
+  assert.equal(healthy.diagram.points.length,8);
+  for(const x of [102,180,258])oval(x,63,5,4,[104,78,52]);
+  const damaged=analyzePixels(image,'growing');
+  assert.match(damaged.disease,/spots/);
+  assert.ok(damaged.health<healthy.health);
+  assert.equal(damaged.leaves,8);
+});
+
+test('conflicting soil regions give no moisture estimate',()=>{
+  const image=frame(),dry=frame({soil:135});
+  for(let y=208;y<300;y++)image.data.set(dry.data.subarray(y*1440,y*1440+720),y*1440);
+  assert.equal(analyzePixels(image,'growing').moisture,null);
+});

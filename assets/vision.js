@@ -1,13 +1,14 @@
 import {soilSignal,moistureEstimate} from './moisture.js';
-import {countLeaves} from './leaves.js';
+import {leafCenters} from './leaves.js';
 import { isTomatoPixel } from './tree.js';
 
 // The estimates describe a single framed tomato plant. They are visual proxies,
 // not laboratory diagnoses or sensor readings.
 const leaf = 1, yellow = 2, brown = 3, red = 4;
 
+export const greenPixel=(r,g,b)=>g>35 && g>b*1.14 && g>r*1.04 && g-b>10;
 function classify(r, g, b) {
-  if (g > 35 && g > b * 1.14 && g > r * 1.04 && g - b > 10) return leaf;
+  if (greenPixel(r,g,b)) return leaf;
   if (isTomatoPixel(r, g, b)) return red;
   if (g > 65 && r >= g * 0.96 && r < g * 1.34 && g > b * 1.45 && g - b > 28) return yellow;
   if (r >= 24 && r < 184 && r > g * 1.06 && r < g * 1.78 && g >= b && r - b >= 7) return brown;
@@ -103,24 +104,65 @@ export function analyzePixels({data, width, height}, stage) {
   const redFruit = countFruit(mask, width, height, greenery);
   // Green fruit can indicate fruiting even when no red fruit is countable.
   const count = stage === 'fruiting' ? (redFruit || null) : 0;
-  let brownMarks = 0, yellowMarks = 0;
-  const radius = Math.max(2, Math.round(Math.min(width, height) * 0.014));
-  for (let i = 0; i < area; i++) {
-    if (mask[i] !== yellow && mask[i] !== brown) continue;
-    const x = i % width, y = Math.floor(i / width);
-    const adjacent = greenery(x - radius, y - radius, x + radius, y + radius);
-    if (adjacent > radius * radius * 0.45) {
-      if (mask[i] === yellow) yellowMarks++;
-      else brownMarks++;
+  let brownMarks=0, yellowMarks=0;
+  const radius=Math.max(3, Math.round(Math.min(width,height)*.025));
+  const damage=new Uint8Array(area);
+  for(let i=0;i<area;i++){
+    if(mask[i]!==yellow && mask[i]!==brown)continue;
+    const x=i%width, y=Math.floor(i/width);
+    // A one-sided green border often belongs to soil or a pot, not leaf tissue.
+    const sides=[
+      greenery(x-radius,y-1,x-1,y+1), greenery(x+1,y-1,x+radius,y+1),
+      greenery(x-1,y-radius,x+1,y-1), greenery(x-1,y+1,x+1,y+radius)
+    ].filter(n=>n>=radius*.6).length;
+    if(sides<2 || (sides<3 && mask[i]===brown))continue;
+    damage[i]=mask[i];
+    if(mask[i]===yellow)yellowMarks++;
+    else brownMarks++;
+  }
+  // Identify separate interior spots and fill only enclosed defects before
+  // measuring blade widths. A hole in a leaflet should not create extra peaks.
+  const enclosed=damage.slice();
+  const stack=new Int32Array(area);
+  let spots=0;
+  for(let i=0;i<area;i++){
+    if(damage[i]!==brown)continue;
+    stack[0]=i;damage[i]=0;
+    let size=1;
+    for(let j=0;j<size;j++){
+      const p=stack[j];
+      for(const k of [p-1,p+1,p-width,p+width]){
+        if(damage[k]===brown && Math.abs(p%width-k%width)<=1){
+          damage[k]=0;stack[size++]=k;
+        }
+      }
+    }
+    if(size>=Math.max(5,area*.00004) && size<=area*.005)spots++;
+  }
+  const foliage=leaves+yellowMarks+brownMarks;
+  const symptoms=[];
+  if(yellowMarks/foliage>=.05)symptoms.push('yellowing');
+  if(spots>=3)symptoms.push('leaf spots');
+  else if(brownMarks/foliage>=.02)symptoms.push('brown patches');
+  const disease=symptoms.length?'Possible '+symptoms.join(' and '):'No obvious discoloration';
+  const health=Math.round(100*leaves/foliage);
+  const signal=soilSignal({data,width,height},mask,light,leafLight,leaves);
+  if(brownMarks || yellowMarks){
+    for(let y=0;y<height;y++){
+      let row=0;
+      for(let x=0;x<width;x++){
+        const i=y*width+x;
+        if(mask[i]===leaf || enclosed[i])row++;
+        integral[(y+1)*stride+x+1]=row+integral[y*stride+x+1];
+      }
     }
   }
-  const foliage = leaves + yellowMarks + brownMarks;
-  const symptoms = [];
-  if (yellowMarks / foliage >= 0.07) symptoms.push('yellowing');
-  if (brownMarks / foliage >= 0.035) symptoms.push('brown patches');
-  const disease = symptoms.length ? 'Possible ' + symptoms.join(' and ') : 'No obvious discoloration';
-  const health = Math.round(100 * leaves / foliage);
-
-  const signal=soilSignal({data,width,height},mask,light,leafLight,leaves);
-  return {stage, health, moisture:moistureEstimate(signal), soilSignal:signal, count, disease, leaves:countLeaves(width,height,greenery,light)};
+  const points=leafCenters(width,height,greenery,light);
+  // Keep a coarse binary diagram for corrections. No RGB data leaves analysis.
+  const step=Math.max(1,Math.ceil(Math.max(width,height)/240));
+  const w=Math.ceil(width/step), h=Math.ceil(height/step);
+  const outline=new Uint8Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)outline[y*w+x]=Number(mask[y*step*width+x*step]===leaf);
+  return {stage,health,moisture:moistureEstimate(signal),soilSignal:signal,count,disease,
+    leaves:points.length||null,diagram:{w,h,outline,points}};
 }
