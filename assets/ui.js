@@ -1,5 +1,5 @@
 import {setupReview} from './scan-review.js';
-import {downloadReport,inPeriod} from './report.js';
+import {downloadReport,inPeriod,scanMeans,withMeans} from './report.js';
 import {setupCamera} from './camera.js';
 import {bedFor,bedRange,address,verticalScores,bedCount,readingKeys,readFields,localDate,observationDate,layout,plantCount,positionInFarm,display,escape,validReading} from './model.js';
 import {plantArt} from './art.js';
@@ -7,6 +7,7 @@ export const $=id=>document.getElementById(id);
 export const icon=n=>`<svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#${n}"/></svg>`;
 export const cloud=import('./cloud.js');
 export function workspace({admin=false,onRender,onError}){
+ let means={};
  let list=[],farm,docs=[],rows=[],stopPlants=()=>{},stopFarms=()=>{},stopToggle=()=>{},active=null,source='manual',generation=0,listenerKey=null;
  const dialog=$('detail'),form=$('reading');
  const review=admin?setupReview(form,item=>camera.inspect(item)):null;
@@ -28,20 +29,25 @@ export function workspace({admin=false,onRender,onError}){
  function period(){
    try{return Number(localStorage.getItem(reportKey()))||0;}catch{return 0;}
  }
- $('report').insertAdjacentHTML('beforebegin','<label>From date<input type="date" id="fromDate"></label><label>Through date<input type="date" id="toDate"></label>');
- $('fromDate').onchange=$('toDate').onchange=reportState;
+ $('report').insertAdjacentHTML('beforebegin','<h3>Download report</h3><label>Report type<select id="reportMode"><option value="full">Full report · with averages</option><option value="scanned">Scanned report · scans only</option></select></label><label>From date<input type="date" id="fromDate"></label><label>Through date<input type="date" id="toDate"></label>');
+ $('fullReport').textContent='Clear filters';
+ $('report').textContent='Download CSV';
+ $('reportMode').onchange=$('fromDate').onchange=$('toDate').onchange=reportState;
  function reportState(){
    $('reportTools').hidden=!farm;
    $('resetReport').disabled=$('fullReport').disabled=!farm||!loaded||exporting;
    if(!farm)return;
    const since=period(),from=$('fromDate').value,to=$('toDate').value,filtered=since||from||to;
-   const total=filtered?docs.filter(p=>positionInFarm(farm,p.id)&&inPeriod(p,since,from,to)).length:0;
-   $('report').disabled=!loaded||exporting||!!(filtered&&!total);
+   const scanned=$('reportMode').value==='scanned';
+   const total=docs.filter(p=>positionInFarm(farm,p.id)&&inPeriod(p,since,from,to)&&(!scanned||p.source==='scan')).length;
+   const invalid=from&&to&&from>to;
+   $('report').disabled=!loaded||exporting||!!invalid||!!((filtered||scanned)&&!total);
    $('resetReport').hidden=farm.schema!==2;
    $('fullReport').hidden=!filtered;
-   $('reportPeriod').textContent=from&&to&&from>to?'End date must follow start date.':from||to?total+' matching positions · Latest observation per plant'+(since?' · After report reset':''):since
-     ? 'Since '+new Date(since).toLocaleString()+' · '+total+' updated positions · This browser only'
-     : 'Full farm · All positions';
+   const scope=filtered?total+' matching readings':scanned?total+' scanned plants':'All plant positions';
+   const note=scanned?'Only plants last updated by scan.':'Missing numbers on unscanned plants use labeled scan averages when available.';
+   $('reportPeriod').textContent=invalid?'End date must be on or after start date.':
+      scope+' · '+note+(since?' Since '+new Date(since).toLocaleString()+' in this browser.':'');
  }
  $('resetReport').onclick=()=>{
    if(!farm || !loaded || !confirm('Start a new report period for '+farm.name+' in this browser? Only plants updated after now will be exported. Farm readings will stay unchanged.'))return;
@@ -57,9 +63,9 @@ export function workspace({admin=false,onRender,onError}){
  $('report').onclick=async()=>{
    if(!farm||!loaded||exporting)return;
    exporting=true;reportState();$('report').textContent='Preparing CSV…';
-   try{await downloadReport(farm,docs,period(),$('fromDate').value,$('toDate').value);}
+   try{await downloadReport(farm,docs,period(),$('fromDate').value,$('toDate').value,$('reportMode').value);}
    catch(error){onError(error);}
-   finally{exporting=false;reportState();$('report').textContent='Download report';}
+   finally{exporting=false;reportState();$('report').textContent='Download CSV';}
  };
  function cancel(){camera?.stop();review?.clear();}
  function close(){cancel();active=null;if(dialog.open)dialog.close();}
@@ -77,7 +83,10 @@ export function workspace({admin=false,onRender,onError}){
    const [v,n]=p.id.slice(1).split('-P').map(Number);
    return address(farm,v,n).label;
  }
- function plantCard(p){return `<button type="button" class="plant" data-slot="${escape(p.id)}" aria-label="Inspect ${label(p)}">${plantArt(p)}<span><strong>${label(p)}</strong><span class="stage">${escape(p.stage||'Unrecorded')}</span><span class="health">${display(p.health,'%')} health</span><span class="bar"><i style="width:${Number.isFinite(p.health)?Math.max(0,Math.min(100,p.health)):0}%"></i></span><span class="plant-stats" title="Moisture, tomatoes and leaves">${icon('water')} ${display(p.moisture,'%')} ${icon('fruit')} ${display(p.count)} ${icon('plant')} ${display(p.leaves)}</span><span class="disease">${escape(p.disease||'No disease reading')}</span></span></button>`;}
+ function plantCard(raw){
+   const p=withMeans(raw,means);
+   const value=(key,unit='')=>(p.estimated?.includes(key)?'≈':'')+display(p[key],unit);
+   return `<button type="button" class="plant" data-slot="${escape(p.id)}" aria-label="Inspect ${label(p)}">${plantArt(p)}<span><strong>${label(p)}</strong>${p.estimated?'<small class="estimate">Farm average</small>':''}<span class="stage">${escape(p.stage||'Unrecorded')}</span><span class="health">${value('health','%')} health</span><span class="bar"><i style="width:${Number.isFinite(p.health)?Math.max(0,Math.min(100,p.health)):0}%"></i></span><span class="plant-stats" title="Moisture, tomatoes and leaves">${icon('water')} ${value('moisture','%')} ${icon('fruit')} ${value('count')} ${icon('plant')} ${value('leaves')}</span><span class="disease">${escape(p.disease||'No disease reading')}</span></span></button>`;}
  function bedSections(plants){
    const groups=new Map();
    for(const p of plants){
@@ -94,6 +103,7 @@ export function workspace({admin=false,onRender,onError}){
    }
    const total=farm?(farm.verticals||1):0;
    if(expanded>total)expanded=0;
+   means=farm?.verticals&&loaded?scanMeans(farm,docs):{};
    const scores=farm?verticalScores(farm,docs):new Map();
    if(expanded && farm.verticals){
      const old=starts.get(expanded)||1;
@@ -202,9 +212,11 @@ export function workspace({admin=false,onRender,onError}){
      form.elements[key].value=key==='date'?(observationDate(data)||localDate()):(data[key]??'');
    }
  }
- function showDetails(p){
+ function showDetails(raw){
+   const p=withMeans(raw,means);
+   const estimate=p.estimated?.map(key=>key==='count'?'tomatoes':key).join(', ');
    $('detailTitle').textContent=label(p);
-   $('detailBody').innerHTML=`<div class="detail-art">${plantArt(p)}<div><b>${escape(farm.name)}</b><span class="stage">${escape(p.species)} · ${escape(p.stage||'Unrecorded')}</span></div></div><dl class="facts">${[['Date',observationDate(p)||'—'],['Bed no.',display(p.bed)],['Leaves',display(p.leaves)],['Growth stage',p.stage||'—'],['Health',display(p.health,'%')],['Moisture',display(p.moisture,'%')],['Tomato count',display(p.count)],['Disease status',p.disease||'Unrecorded']].map(([k,v])=>`<div><dt>${k}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>${p.source==='scan'?'<p>Last updated by scan</p>':''}`;
+   $('detailBody').innerHTML=`<div class="detail-art">${plantArt(p)}<div><b>${escape(farm.name)}</b><span class="stage">${escape(p.species)} · ${escape(p.stage||'Unrecorded')}</span></div></div><dl class="facts">${[['Date',observationDate(p)||'—'],['Bed no.',display(p.bed)],['Leaves',display(p.leaves)],['Growth stage',p.stage||'—'],['Health',display(p.health,'%')],['Moisture',display(p.moisture,'%')],['Tomato count',display(p.count)],['Disease status',p.disease||'Unrecorded']].map(([k,v])=>`<div><dt>${k}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>${estimate?'<p class="estimate">Farm averages for '+estimate+'. These estimates are not saved.</p>':''}${p.source==='scan'?'<p>Last updated by scan</p>':''}`;
  }
  $('racks').onclick=e=>{
    const summary=e.target.closest('[data-expand]');

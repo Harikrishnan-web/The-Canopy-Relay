@@ -56,3 +56,22 @@ test('bed numbering restarts and date endpoints are inclusive',()=>{
  const rows=[...reportRows(farm,docs,0,'2026-12-01','2026-12-15')];
  assert.deepEqual(rows.slice(1).map(r=>[r[3],r[11]]),[[1,'B2V1P1'],[38,'B2V1P38']]);
 });
+test('full reports estimate unscanned numbers while scanned reports omit manual and empty positions',()=>{
+  const farm={verticals:1,perVertical:4};
+  const docs=[
+    {id:'V1-P1',source:'scan',health:80,count:0,leaves:6,date:'2026-12-01'},
+    {id:'V1-P2',source:'scan',health:100,count:4,moisture:64,date:'2026-12-03'},
+    {id:'V1-P3',source:'manual',health:50,date:'2026-12-03'},
+    {id:'V1-P5',source:'scan',health:0}
+  ];
+  const rows=[...reportRows(farm,docs)];
+  assert.equal(rows.length,5);
+  assert.equal(rows[3][6],50);
+  assert.equal(rows[3][8],2);
+  assert.deepEqual(rows[4].slice(4,10),[6,undefined,90,64,2,undefined]);
+  assert.equal(rows[4][12],'Farm average');
+  assert.equal(docs[2].count,undefined);
+  assert.deepEqual([...reportRows(farm,docs,0,'','','scanned')].slice(1).map(r=>r[3]),[1,2]);
+  assert.equal([...reportRows(farm,docs,0,'2026-12-03','','scanned')].length,2);
+  assert.equal([...reportRows(farm,docs,0,'2026-12-03')][2][8],4);
+});
