@@ -111,3 +111,8 @@ export function verticalScores(farm,docs){
   }
   return result;
 }
+export function address(farm,v,p){
+  const bed=bedFor(farm,v,p);
+  const number=p-bedRange(farm,v,bed).start+1;
+  return {bed,number,label:'B'+bed+'V'+v+'P'+number};
+}

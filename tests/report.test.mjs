@@ -20,7 +20,7 @@ test('reports include all positions across pages, quote text and preserve blanks
   const rows=[...reportRows(farm,docs)];
   assert.equal(rows.length,54);
   assert.deepEqual(rows[52].slice(0,6),['2026-11-01',1,2,50,0,'growing']);
-  assert.equal(rows[53][11],'V3-P1');
+  assert.equal(rows[53][11],'B1V3P1');
   assert.equal(rows[1][1],1);
   assert.equal(rows[51][1],1);
   assert.equal(rows[53][1],1);
@@ -49,4 +49,10 @@ test('report uses current bed membership even for older observations',()=>{
   assert.deepEqual(rows.map(r=>r[1]),[1,1,1,2,2]);
   assert.equal(rows[3][6],80);
   assert.equal(validReading({bed:2,date:'2026-12-11'}),false);
+});
+test('bed numbering restarts and date endpoints are inclusive',()=>{
+ const farm={verticals:1,perVertical:76,bedsPerVertical:2};
+ const docs=[{id:'V1-P39',date:'2026-12-01'},{id:'V1-P76',date:'2026-12-15'}];
+ const rows=[...reportRows(farm,docs,0,'2026-12-01','2026-12-15')];
+ assert.deepEqual(rows.slice(1).map(r=>[r[3],r[11]]),[[1,'B2V1P1'],[38,'B2V1P38']]);
 });

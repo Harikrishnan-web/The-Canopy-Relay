@@ -1,3 +1,4 @@
+import {setupBatch} from './batch.js';
 import {setupReview} from './scan-review.js';
 import {setupCamera} from './camera.js';
 import {bedCount,bedRange,slot} from './model.js';
@@ -38,7 +39,7 @@ function selectBed(clear=false){
   const f=farms.find(f=>f.id===$('farm').value);
   const v=Number($('vertical').value),bed=Number($('bed').value);
   const {start,end}=f && v && bed && $('bed').checkValidity() ? bedRange(f,v,bed) : {start:1,end:0};
-  positionPicker('plant',end-start+1,'Choose a plant',n=>slot(v,n),start);
+  positionPicker('plant',end-start+1,'Choose a plant',n=>'B'+bed+'V'+v+'P'+n);
   loadVersions(f,v,end?bed:0);
 }
 function selectVertical(clear=false){
@@ -76,12 +77,14 @@ function positionPicker(id, size, placeholder, label, start=1) {
   old.replaceWith(field);
 }
 $('farm').onchange=()=>selectFarm(true);
+const batch=setupBatch($('scanPanel'),()=>service,()=>farms,false,()=>reset());
 function gate(value){
+  if(!value)batch.stop();
   $('scanPanel').hidden=!value;$('scanLink').hidden=!value;$('gate').textContent=value?'':'Image scanning is currently unavailable.';
   if(value===enabled)return;
   enabled=value;stopFarms();reset();$('saveState').textContent='';
   if(value)stopFarms=service.farms(data=>{
-    farms=data.filter(f=>f.schema===2);options($('farm'),farms.map(f=>[f.name,f.id]),farms.length?'Choose a farm':'No configured farms');
+    farms=data.filter(f=>f.schema===2);batch.refresh();options($('farm'),farms.map(f=>[f.name,f.id]),farms.length?'Choose a farm':'No configured farms');
     selectFarm();
   },err=>{farms=[];options($('farm'),[],'Farms unavailable');selectFarm();$('saveState').textContent=err.message;});
 }
@@ -105,10 +108,10 @@ form.onsubmit=async e=>{
   try{rows=review.plan(Number($('plant').value),v);}
   catch(error){$('saveState').textContent=error.message;return;}
   if(!rows)return;
-  const key=slot(v,rows[0].p), password=$('password').value;
+  const number=$('plant').value,key=slot(v,rows[0].p), password=$('password').value;
   const name=farms.find(f=>f.id===id)?.name||'farm';
   $('password').value='';saving=true;buttons();$('saveState').textContent='Submitting reading…';
-  try{await service.submitScan(id,v,rows,version,password);reset();$('saveState').textContent='Saved '+(rows.length===1?key:rows.length+' plants')+' in '+name+'. ';
+  try{await service.submitScan(id,v,rows,version,password);reset();$('saveState').textContent='Saved '+(rows.length===1?'B'+rows[0].data.bed+'V'+v+'P'+number:rows.length+' plants')+' in '+name+'. ';
     const link=document.createElement('a');link.href='./index.html?farm='+encodeURIComponent(id)+'&plant='+key;
     link.textContent='View updated plant';$('saveState').append(link);$('saveState').focus();}
   catch(err){$('saveState').textContent=err.code==='auth/invalid-credential'?'Incorrect submission password.':err.message;

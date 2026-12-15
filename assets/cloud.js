@@ -87,12 +87,22 @@ export async function readVersions(id,v){
   const snap=await getDocsFromServer(query(collection(db,'farms',id,'plants'),where('v','==',v)));
   return new Map(snap.docs.map(d=>[d.id,d.data().updatedAt]));
 }
+export function saveBatch(farm,groups,password,progress){
+  async function saveAll(database){
+    for(const [v,{rows,versions}] of groups){
+      await writeScan(database,farm.id,v,rows,versions,farm);
+      progress(v,rows.length);
+    }
+  }
+  return password===undefined ? saveAll(db) : withPassword(
+    'scan-submit@the-leaf-doctor.firebaseapp.com',password,saveAll);
+}
 export function submitScan(id,v,rows,versions,password){
   const write=database=>writeScan(database,id,v,rows,versions);
   return password===undefined ? write(db) : withPassword(
     'scan-submit@the-leaf-doctor.firebaseapp.com',password,write);
 }
-async function writeScan(database,id,v,rows,versions){
+async function writeScan(database,id,v,rows,versions,original){
   const farm=doc(database,'farms',id);
   let saved=0;
   try{
@@ -100,7 +110,7 @@ async function writeScan(database,id,v,rows,versions){
       const part=rows.slice(saved,saved+100);
       await runTransaction(database,async tx=>{
         const layout=(await tx.get(farm)).data();
-        if(!layout?.isPublic || v>layout.verticals || part.some(({p,data})=>
+        if(!layout?.isPublic || v>layout.verticals || (original && (plantCount(original,v)!==plantCount(layout,v) || bedCount(original,v)!==bedCount(layout,v))) || part.some(({p,data})=>
           !validReading(data) || p>plantCount(layout,v) || bedFor(layout,v,p)!==data.bed))
           throw Error('Layout changed. Choose the bed again.');
         const refs=part.map(({p})=>doc(farm,'plants',slot(v,p)));

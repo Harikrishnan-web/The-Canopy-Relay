@@ -118,7 +118,7 @@ export function setupReview(form,inspect){
       plant.required=scope.value==='one';
       plant.parentElement.hidden=!plant.required;
     }
-    find('[data-range]').textContent=range?'Plants '+range.start+'–'+range.end+' in this bed. '+(
+    find('[data-range]').textContent=range?'Plants '+1+'–'+(range.end-range.start+1)+' in this bed. '+(
       scope.value==='one'?'Only the current reading will be saved.':
       items.length===1||copy.value==='repeat'?'The current reading will be copied to every selected plant.':
       'Image plant 1 goes to the lowest selected number.'):'Choose a vertical and bed.';
@@ -148,11 +148,11 @@ export function setupReview(form,inspect){
   function plan(one,v){
     if(!range)throw Error('Select a bed.');
     remember();
-    const numbers=destinations(range,scope.value,one,list.value);
+    const numbers=destinations({start:1,end:range.end-range.start+1},scope.value,one,list.value).map(p=>p+range.start-1);
     const rows=assignments(numbers,items,index,copy.value,Number(form.elements.bed.value));
     if(rows.length>1){
       const method=items.length>1 && copy.value==='ordered'?'Match image plants in order':'Copy image plant '+(index+1)+' to all targets';
-      const ids=rows.length>16 && scope.value==='bed'?'the entire bed':rows.map(r=>slot(v,r.p)).join(', ');
+      const ids=rows.length>16 && scope.value==='bed'?'the entire bed':rows.map(r=>'B'+r.data.bed+'V'+v+'P'+(r.p-range.start+1)).join(', ');
       if(!confirm(method+'? Update '+rows.length+' plants in vertical '+v+', bed '+form.elements.bed.value+' ('+ids+'). Existing values for the filled fields will be replaced.'))return null;
     }
     return rows;

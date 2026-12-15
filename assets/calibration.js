@@ -16,7 +16,7 @@ export const calibrationMarkup=`
   </details>`;
 
 const key='canopy:soil-calibration:v1';
-function loadReferences(){
+export function loadReferences(){
   try{
     const stored=JSON.parse(localStorage.getItem(key));
     return stored && typeof stored==='object'?stored:{};

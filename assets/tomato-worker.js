@@ -21,6 +21,11 @@ async function prepare(){
 }
 let ready;
 self.onmessage=async({data:frame})=>{
+  if(frame.warm){
+    ready??=prepare();
+    ready.catch(()=>{ready=null;});
+    return;
+  }
   let input,result;
   try{
     const {session,labels,bank}=await (ready??=prepare());

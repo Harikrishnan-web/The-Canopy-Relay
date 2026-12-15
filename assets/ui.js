@@ -1,7 +1,7 @@
 import {setupReview} from './scan-review.js';
 import {downloadReport,inPeriod} from './report.js';
 import {setupCamera} from './camera.js';
-import {verticalScores,bedCount,readingKeys,readFields,localDate,observationDate,layout,plantCount,positionInFarm,display,escape,validReading} from './model.js';
+import {bedFor,bedRange,address,verticalScores,bedCount,readingKeys,readFields,localDate,observationDate,layout,plantCount,positionInFarm,display,escape,validReading} from './model.js';
 import {plantArt} from './art.js';
 export const $=id=>document.getElementById(id);
 export const icon=n=>`<svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#${n}"/></svg>`;
@@ -28,16 +28,18 @@ export function workspace({admin=false,onRender,onError}){
  function period(){
    try{return Number(localStorage.getItem(reportKey()))||0;}catch{return 0;}
  }
+ $('report').insertAdjacentHTML('beforebegin','<label>From date<input type="date" id="fromDate"></label><label>Through date<input type="date" id="toDate"></label>');
+ $('fromDate').onchange=$('toDate').onchange=reportState;
  function reportState(){
    $('reportTools').hidden=!farm;
    $('resetReport').disabled=$('fullReport').disabled=!farm||!loaded||exporting;
    if(!farm)return;
-   const since=period();
-   const total=since?docs.filter(p=>positionInFarm(farm,p.id)&&inPeriod(p,since)).length:0;
-   $('report').disabled=!loaded||exporting||!!(since&&!total);
+   const since=period(),from=$('fromDate').value,to=$('toDate').value,filtered=since||from||to;
+   const total=filtered?docs.filter(p=>positionInFarm(farm,p.id)&&inPeriod(p,since,from,to)).length:0;
+   $('report').disabled=!loaded||exporting||!!(filtered&&!total);
    $('resetReport').hidden=farm.schema!==2;
-   $('fullReport').hidden=!since;
-   $('reportPeriod').textContent=since
+   $('fullReport').hidden=!filtered;
+   $('reportPeriod').textContent=from&&to&&from>to?'End date must follow start date.':from||to?total+' matching positions · Latest observation per plant'+(since?' · After report reset':''):since
      ? 'Since '+new Date(since).toLocaleString()+' · '+total+' updated positions · This browser only'
      : 'Full farm · All positions';
  }
@@ -47,6 +49,7 @@ export function workspace({admin=false,onRender,onError}){
    catch{$('reportPeriod').textContent='Allow browser storage to reset this report.';}
  };
  $('fullReport').onclick=()=>{
+   $('fromDate').value=$('toDate').value='';
    try{localStorage.removeItem(reportKey());reportState();}
    catch{$('reportPeriod').textContent='Browser storage is unavailable.';}
  };
@@ -54,7 +57,7 @@ export function workspace({admin=false,onRender,onError}){
  $('report').onclick=async()=>{
    if(!farm||!loaded||exporting)return;
    exporting=true;reportState();$('report').textContent='Preparing CSV…';
-   try{await downloadReport(farm,docs,period());}
+   try{await downloadReport(farm,docs,period(),$('fromDate').value,$('toDate').value);}
    catch(error){onError(error);}
    finally{exporting=false;reportState();$('report').textContent='Download report';}
  };
@@ -66,11 +69,15 @@ export function workspace({admin=false,onRender,onError}){
    return `<div class="page-controls" data-row="${v}">
      <button type="button" data-move="-1" ${number===1?'disabled':''}>Previous</button>
      <label>${label} <input type="number" min="1" max="${total}" inputmode="numeric" value="${number}" aria-label="Go to ${label.toLowerCase()}"></label>
-     <span>${number}–${end} of ${total}</span>
+     <span>${size===1?number:number+'–'+end} of ${total}</span>
      <button type="button" data-move="1" ${end===total?'disabled':''}>Next</button>
    </div>`;
  }
- function plantCard(p){return `<button type="button" class="plant" data-slot="${escape(p.id)}" aria-label="Inspect ${escape(p.id)}">${plantArt(p)}<span><strong>${escape(p.id)}</strong><span class="stage">${escape(p.stage||'Unrecorded')}</span><span class="health">${display(p.health,'%')} health</span><span class="bar"><i style="width:${Number.isFinite(p.health)?Math.max(0,Math.min(100,p.health)):0}%"></i></span><span class="plant-stats" title="Moisture, tomatoes and leaves">${icon('water')} ${display(p.moisture,'%')} ${icon('fruit')} ${display(p.count)} ${icon('plant')} ${display(p.leaves)}</span><span class="disease">${escape(p.disease||'No disease reading')}</span></span></button>`;}
+ function label(p){
+   const [v,n]=p.id.slice(1).split('-P').map(Number);
+   return address(farm,v,n).label;
+ }
+ function plantCard(p){return `<button type="button" class="plant" data-slot="${escape(p.id)}" aria-label="Inspect ${label(p)}">${plantArt(p)}<span><strong>${label(p)}</strong><span class="stage">${escape(p.stage||'Unrecorded')}</span><span class="health">${display(p.health,'%')} health</span><span class="bar"><i style="width:${Number.isFinite(p.health)?Math.max(0,Math.min(100,p.health)):0}%"></i></span><span class="plant-stats" title="Moisture, tomatoes and leaves">${icon('water')} ${display(p.moisture,'%')} ${icon('fruit')} ${display(p.count)} ${icon('plant')} ${display(p.leaves)}</span><span class="disease">${escape(p.disease||'No disease reading')}</span></span></button>`;}
  function bedSections(plants){
    const groups=new Map();
    for(const p of plants){
@@ -88,7 +95,15 @@ export function workspace({admin=false,onRender,onError}){
    const total=farm?(farm.verticals||1):0;
    if(expanded>total)expanded=0;
    const scores=farm?verticalScores(farm,docs):new Map();
-   rows=expanded?layout(farm,docs,expanded,1,starts,plantPageSize):[];
+   if(expanded && farm.verticals){
+     const old=starts.get(expanded)||1;
+     const {start}=bedRange(farm,expanded,bedFor(farm,expanded,old));
+     starts.set(expanded,start+Math.floor((old-start)/plantPageSize)*plantPageSize);
+   }
+   const pos=starts.get(expanded)||1;
+   const bed=expanded?bedFor(farm,expanded,pos):1;
+   const range=expanded?bedRange(farm,expanded,bed):null;
+   rows=expanded?layout(farm,docs,expanded,1,starts,Math.min(plantPageSize,range.end-pos+1)):[];
    const legacy=farm && !farm.verticals ? layout(farm,docs)[0] : [];
    const lanes=Array.from({length:Math.max(0,Math.min(rowSize,total-first+1))},(_,i)=>{
      const v=first+i, count=farm.verticals?plantCount(farm,v):legacy.length;
@@ -109,7 +124,7 @@ export function workspace({admin=false,onRender,onError}){
        <div id="positions-${v}" ${open?'':'hidden'}>
          ${open?`
           ${admin&&farm.schema===2?`<button type="button" class="edit-group" data-group="${v}" ${loaded?'':'disabled'}>Same for all plants in V${v}</button>`:''}
-          ${farm.verticals?pageBar('Plant',starts.get(v)||1,count,plantPageSize,v):''}
+          ${farm.verticals?pageBar('Bed',bed,beds,1,-v)+pageBar('Plant',pos-range.start+1,range.end-range.start+1,plantPageSize,v):''}
           ${bedSections(rows[0])}`:''}
        </div>
      </article>`;
@@ -130,9 +145,10 @@ export function workspace({admin=false,onRender,onError}){
  function movePage(bar,step){
    const v=Number(bar.dataset.row),input=bar.querySelector('input');
    if(!input.checkValidity()||!input.value){input.reportValidity();return;}
-   const size=v?plantPageSize:rowSize;
+   const size=v<0?1:v?plantPageSize:rowSize;
    const next=Math.max(1,Math.min(Number(input.max),Number(input.value)+step*size));
-   if(v)starts.set(v,next);else {first=next;expanded=0;}
+   if(v<0)starts.set(-v,bedRange(farm,-v,next).start);
+   else if(v)starts.set(v,bedRange(farm,v,bedFor(farm,v,starts.get(v)||1)).start+next-1);else {first=next;expanded=0;}
    render();
    $('racks').querySelector('[data-row="'+v+'"]')?.scrollIntoView({block:'nearest'});
  }
@@ -152,7 +168,8 @@ export function workspace({admin=false,onRender,onError}){
      const [v,p]=target.slice(1).split('-P').map(Number);
      expanded=v;
      first=Math.floor((v-1)/rowSize)*rowSize+1;
-     starts.set(v,Math.floor((p-1)/plantPageSize)*plantPageSize+1);
+     const {start}=bedRange(farm,v,bedFor(farm,v,p));
+     starts.set(v,Math.floor((p-start)/plantPageSize)*plantPageSize+start);
    }
    loaded=false;docs=[];render();
    if(farm){const key=generation;cloud.then(c=>{
@@ -186,7 +203,7 @@ export function workspace({admin=false,onRender,onError}){
    }
  }
  function showDetails(p){
-   $('detailTitle').textContent=p.id;
+   $('detailTitle').textContent=label(p);
    $('detailBody').innerHTML=`<div class="detail-art">${plantArt(p)}<div><b>${escape(farm.name)}</b><span class="stage">${escape(p.species)} · ${escape(p.stage||'Unrecorded')}</span></div></div><dl class="facts">${[['Date',observationDate(p)||'—'],['Bed no.',display(p.bed)],['Leaves',display(p.leaves)],['Growth stage',p.stage||'—'],['Health',display(p.health,'%')],['Moisture',display(p.moisture,'%')],['Tomato count',display(p.count)],['Disease status',p.disease||'Unrecorded']].map(([k,v])=>`<div><dt>${k}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>${p.source==='scan'?'<p>Last updated by scan</p>':''}`;
  }
  $('racks').onclick=e=>{
@@ -210,7 +227,7 @@ export function workspace({admin=false,onRender,onError}){
      form.elements.bed.value='';$('readingVertical').value=v;
      $('scanner').hidden=true;
      $('detailTitle').textContent='All plants in V'+v;
-     $('detailBody').textContent=farm.name+' · All beds · V'+v+'-P1 through V'+v+'-P'+count;
+     $('detailBody').textContent=farm.name+' · All beds · '+count+' plants';
      form.querySelector('.field-note').textContent='Only the values you enter will be applied to every plant in this vertical, including other pages. Leave a field blank to keep each plant’s current value.';
      form.elements.stage.options[0].textContent='Keep current stage';
      saveButton.textContent='Apply to all '+count+' plants';
@@ -239,7 +256,7 @@ export function workspace({admin=false,onRender,onError}){
      if(saveButton.disabled)return;
      try{
        const v=expanded,target=active;
-       const rows=review.plan(Number(active.id.split('-P')[1]),v);
+       const rows=review.plan(address(farm,v,Number(active.id.split('-P')[1])).number,v);
        if(!rows)return;
        camera.stop();
        savingGroup=true;saveButton.disabled=true;form.inert=true;

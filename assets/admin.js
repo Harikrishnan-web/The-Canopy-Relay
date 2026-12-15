@@ -1,3 +1,4 @@
+import {setupBatch} from './batch.js';
 import {$,cloud,workspace} from './ui.js';
 import {rackArt} from './art.js';
 $('loginArt').innerHTML=rackArt();
@@ -140,7 +141,10 @@ function layoutEditor(form) {
 
 const editors = {create: layoutEditor($('create')), resize: layoutEditor($('resize'))};
 let service,version=0,unwatch=()=>{},stopPending=()=>{},shownLayout='';
+let currentFarm;
+const batch=setupBatch($('resize'),()=>service,()=>currentFarm?[currentFarm]:[],true);
 const ws=workspace({admin:true,onRender(f){
+ currentFarm=f?.schema===2?f:null;batch.refresh();
  $('deleteArea').hidden=!f;
  if(f)$('removeTitle').textContent='Delete '+f.name+'?';
  if($('deleteArea').dataset.farm!==f?.id){$('deleteArea').open=false;$('removeFarm').reset();$('deleteArea').dataset.farm=f?.id||'';}

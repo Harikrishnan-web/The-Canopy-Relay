@@ -1,4 +1,4 @@
-import {bedFor, layout, localDate, observationDate, plantCount, slot} from './model.js';
+import {address, layout, localDate, observationDate, plantCount, slot} from './model.js';
 
 function cell(value) {
   let text = String(value ?? '');
@@ -7,11 +7,13 @@ function cell(value) {
   return '"' + text.replaceAll('"', '""') + '"';
 }
 
-export function inPeriod(p, since) {
+export function inPeriod(p, since, from="", to="") {
+  const date=observationDate(p);
+  if((from||to) && (!date || (from && date<from) || (to && date>to)))return false;
   return !since || (p.updatedAt?.toMillis?.() ?? 0) > since;
 }
 
-export function* reportRows(farm, docs, since=0) {
+export function* reportRows(farm, docs, since=0,from="",to="") {
   yield ['Date','Bed no.','Vertical no.','Plant no.','No. of leaves','Growth status',
     'Health (%)','Moisture (%)','Tomato count','Disease status','Farm','Plant ID','Source'];
   const legacy = farm.verticals ? null : layout(farm,docs)[0];
@@ -20,17 +22,18 @@ export function* reportRows(farm, docs, since=0) {
     const size = legacy ? legacy.length : plantCount(farm,v);
     for (let n = 1; n <= size; n++) {
       const id = slot(v,n), p = records.get(id) || {};
-      if(!inPeriod(p,since))continue;
-      yield [observationDate(p), legacy ? (p.bed ?? 1) : bedFor(farm,v,n), v, n, p.leaves, p.stage, p.health, p.moisture,
-        p.count, p.disease, farm.name, id, p.source];
+      if(!inPeriod(p,since,from,to))continue;
+      const {bed,number,label}=address(farm,v,n);
+      yield [observationDate(p), bed, v, number, p.leaves, p.stage, p.health, p.moisture,
+        p.count, p.disease, farm.name, label, p.source];
     }
   }
 }
 
-export async function farmCSV(farm, docs, since=0) {
+export async function farmCSV(farm, docs, since=0,from="",to="") {
   const parts = ['\uFEFF'];
   let chunk = '';
-  for (const row of reportRows(farm,docs,since)) {
+  for (const row of reportRows(farm,docs,since,from,to)) {
     chunk += row.map(cell).join(',') + '\r\n';
     if (chunk.length > 256000) {
       parts.push(chunk);
@@ -42,8 +45,8 @@ export async function farmCSV(farm, docs, since=0) {
   return new Blob(parts,{type:'text/csv;charset=utf-8;'});
 }
 
-export async function downloadReport(farm, docs, since=0) {
-  const url = URL.createObjectURL(await farmCSV(farm,docs,since));
+export async function downloadReport(farm, docs, since=0,from="",to="") {
+  const url = URL.createObjectURL(await farmCSV(farm,docs,since,from,to));
   const link = document.createElement('a');
   link.href = url;
   link.download = farm.name.replace(/[^\p{L}\p{N}_-]+/gu, '-') + '-' + localDate() + '.csv';

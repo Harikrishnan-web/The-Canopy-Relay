@@ -6,7 +6,22 @@ function release(){
   worker=null;
   clearTimeout(idle);
 }
-export async function identifyTomato(frame,signal,onStatus){
+export function warmScanner(){
+  if(worker || typeof Worker==='undefined')return;
+  try{
+    worker=new Worker(new URL('./tomato-worker.js',import.meta.url),{type:'module'});
+    worker.onerror=release;
+    worker.postMessage({warm:true});
+    idle=setTimeout(release,90000);
+  }catch{release();}
+}
+let pending=Promise.resolve();
+export function identifyTomato(frame,signal,onStatus){
+  const job=pending.then(()=>classify(frame,signal,onStatus));
+  pending=job.catch(()=>{});
+  return job;
+}
+async function classify(frame,signal,onStatus){
   if(signal?.aborted)throw new DOMException('Scan cancelled','AbortError');
   clearTimeout(idle);
   if(!worker)onStatus?.('Loading the tomato classifier from this site…');
@@ -28,7 +43,8 @@ export async function identifyTomato(frame,signal,onStatus){
       signal?.addEventListener('abort',abort,{once:true});
       worker.onerror=failed;
       worker.onmessage=({data})=>data.scores?finish(data.scores):failed();
-      worker.postMessage({width:frame.width,height:frame.height,data:frame.data});
+      const data=frame.data.slice();
+      worker.postMessage({width:frame.width,height:frame.height,data},[data.buffer]);
     }catch{failed();}
   });
   return tomatoStage(scores);

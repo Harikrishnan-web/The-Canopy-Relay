@@ -8,10 +8,14 @@ The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Fi
 
 ## Using the farm
 
-**Farm → vertical → bed → plant.** In each vertical the first bed is Bed 1. Plant IDs continue across the beds of that vertical. For 38 plants in three beds the ranges are P1–P13, P14–P26 and P27–P38. Each bed receives an equal share, with remaining plants assigned one each to the first beds. Changing the bed count regroups positions without changing plant IDs or rewriting past readings. The editor, dashboard and CSV use the current grouping, even if an older reading has a different stored bed number. Existing farms start with one bed per vertical until edited.
+**Farm → vertical → bed → plant.** Plant numbers restart at 1 in every bed. B2V1P3 means Bed 2, Vertical 1, Plant 3. Positions are divided evenly with extras in earlier beds. Internal Firestore keys remain sequential within a vertical to preserve existing documents. Changing the layout can change the displayed bed and plant numbers.
+
+**Batch scan by filename** in Admin or Image scan accepts multiple photos such as B2V1P3.jpg and B2V1P3_2.jpg. Choose the farm and start automatic saving. Public submissions require the submission password. Accepted views use median health and moisture and the maximum visible leaf and fruit counts. Conflicting stages skip stage and yield. Invalid images are skipped. No images are stored.
+
+**Report dates** filter the latest observation per plant inclusively, in addition to any active report reset. Restore full report clears both filters. Overwritten readings are not archived.
 
 1. In **Admin**, sign in with the farm password. Enter the farm name and number of verticals. Use **Set each vertical** to give each one its own bed count and total plant count, or **Same for all verticals** for a uniform layout. Switching from uniform to individual fills in a starting value. You can change the layout later.
-2. Tap any position, such as **V2-P50**, and enter just the health percentage or any combination of readings. The position supplies the vertical and plant numbers. The editor fills bed and vertical numbers automatically. Leaf count, observation date, stage, health, moisture, tomato count and disease status are editable. The date starts at the existing observation date or today. Change it when recording a new visit. Blank fields preserve stored values. Enter zero explicitly when appropriate.
+2. Tap any position, such as **B1V2P50**, and enter just the health percentage or any combination of readings. The position supplies the vertical and plant numbers. The editor fills bed and vertical numbers automatically. Leaf count, observation date, stage, health, moisture, tomato count and disease status are editable. The date starts at the existing observation date or today. Change it when recording a new visit. Blank fields preserve stored values. Enter zero explicitly when appropriate.
 3. Choose **Save reading**. Both views subscribe to the same Firestore collection. The current plant details and totals refresh when a change arrives. An open edit form retains its draft and checks for conflicting saves.
 4. Choose **Download report** on the dashboard or admin page. The UTF-8 CSV includes the selected farm's entire current layout, including unrecorded positions and positions on other pages. Columns include date, bed, vertical, plant number, leaf count, growth status, health, moisture, tomato count, disease status, farm, plant ID and last update source. Dates use YYYY-MM-DD, falling back to the local calendar date of the last server update for older records. Unavailable values are empty. The report quotes text, escapes quotes and prefixes potential spreadsheet formulas. It represents the latest data for each position.
 
@@ -168,7 +172,7 @@ Contributors can run `node --test` with Node 22.7 or newer from the project root
 | Check | Expected result |
 | --- | --- |
 | Open all three pages on a phone and desktop | Navigation, fields, plant cards and dialog buttons fit the available width |
-| Register counts 2, 50 and 1, then record health alone at V2-P50 | The report has 53 positions. A second browser receives the new reading. |
+| Register counts 2, 50 and 1, then record health alone at B1V2P50 | The report has 53 positions. A second browser receives the new reading. |
 | Record zero fruit and leave another position unrecorded | Zero displays as a value. Missing data displays as a dash. |
 | Toggle the public scanner, then sign out | The dashboard follows the toggle. Farm management still requires an admin. |
 | Open the same plant in two sessions and save different edits | The stale editor receives a conflict message. |

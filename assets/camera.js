@@ -1,3 +1,4 @@
+import {warmScanner} from './identify.js';
 import {calibrationMarkup,setupCalibration} from './calibration.js';
 import {analyzePhoto, analyzeFrame, scanGuidance} from './photo.js';
 import {display} from './model.js';
@@ -122,6 +123,7 @@ export function setupCamera(container, acceptReading, beginScan=()=>{}, onMeasur
     open.disabled = true;
     message.textContent = 'Allow camera access to start the preview.';
     try {
+      warmScanner();
       const stream = await navigator.mediaDevices.getUserMedia({
         video:{facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:960}}, audio:false
       });
@@ -156,7 +158,7 @@ export function setupCamera(container, acceptReading, beginScan=()=>{}, onMeasur
     }
   };
   for (const [button,input] of [[upload,find('[data-file]')],[take,find('[data-native]')]]) {
-    button.onclick = () => { stop(); input.click(); };
+    button.onclick = () => { stop(); input.click(); warmScanner(); };
     input.onchange = async () => {
       const file = input.files[0];
       input.value = '';
