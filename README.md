@@ -12,7 +12,7 @@ The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Fi
 
 **Batch scan by filename** has no application file-count or file-size cutoff. Add 150 or more photos in one or several selections. Images are decoded sequentially. The browser, available memory and Firebase quotas still apply. Small patches of green foliage trigger automatic cropping with space for soil. The classifier can still reject images with insufficient detail.
 
-**Batch scan by filename** in Admin or Image scan accepts multiple photos such as B2V1P3.jpg and B2V1P3_2.jpg. Choose the farm and start automatic saving. Public submissions require the submission password. Accepted views use median health and moisture and the maximum visible leaf and fruit counts. Conflicting stages skip stage and yield. Invalid images are skipped. No images are stored.
+**Batch scan by filename** in Admin or Image scan accepts multiple photos such as B2V1P3.jpg and B2V1P3_2.jpg. Choose the farm and select **Scan photos**. Review the report, then enter the submission password on public scans and select **Save reviewed readings**. Discarding the report writes nothing. Accepted views use median health and moisture and the maximum visible leaf and fruit counts. Conflicting stages skip stage and yield. Invalid images are skipped. No images are stored.
 
 **Report dates** filter the latest observation per plant inclusively, in addition to any active report reset. Restore full report clears both filters. Overwritten readings are not archived.
 

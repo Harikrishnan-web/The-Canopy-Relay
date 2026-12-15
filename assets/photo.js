@@ -24,6 +24,20 @@ export function plantWindow({width,height,data}){
     let left=0,right=bins.length,a=count*.015,b=a;
     while((a-=bins[left])>0)left++;
     while((b-=bins[right-1])>0)right--;
+    // Ignore small, distant green patches which would otherwise stretch
+    // the crop across the entire frame and hide a seedling in the soil.
+    if(count<width*height*.04){
+      const gap=Math.max(6,Math.floor(bins.length*.08));
+      let sum=0,last=left;
+      for(let i=left;i<right;i++){
+        if(!bins[i])continue;
+        if(i-last>gap){
+          if(sum<count*.18)left=i;
+          else if(sum>count*.80){right=last+1;break;}
+        }
+        sum+=bins[i];last=i;
+      }
+    }
     return [left,right];
   }
   const [x,x2]=span(columns),[y,y2]=span(rows);
@@ -89,14 +103,14 @@ export async function analyzeFrame(source, {signal, onStatus, wide=false, expect
       return await analyzeRow(pixels,{signal,onStatus,bounds,cropPixels});
     }
     let region=plantWindow(pixels);
-    if(region===null && Math.max(width,height)>640){
+    if((region===null || (region && Math.max(region.w,region.h)<.09)) && Math.max(width,height)>640){
       // A very small plant may disappear during the first downsample.
-      const zoom=Math.min(1,1600/Math.max(width,height));
+      const zoom=Math.min(1,2048/Math.max(width,height));
       canvas.width=Math.max(1,Math.round(width*zoom));
       canvas.height=Math.max(1,Math.round(height*zoom));
       context.drawImage(source,0,0,canvas.width,canvas.height);
       const detail=context.getImageData(0,0,canvas.width,canvas.height);
-      try{region=plantWindow(detail);}finally{detail.data.fill(0);}
+      try{region=plantWindow(detail)||region;}finally{detail.data.fill(0);}
     }
     if(region){
       onStatus?.('Focusing on the plant…');

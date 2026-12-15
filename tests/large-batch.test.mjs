@@ -22,6 +22,13 @@ test('focus finds off-center foliage covering less than 0.1% amid soil and green
   assert.equal(plantWindow(soilFrame(640,480,-100,-100,3)),null);
 });
 
+test('a distant patch of green does not hide a small seedling',()=>{
+  const image=soilFrame(640,480,525,95,10);
+  for(let y=400;y<405;y++)for(let x=37;x<42;x++)image.data.set([30,155,46,255],4*(y*640+x));
+  const r=plantWindow(image);
+  assert.ok(r.x>.7 && r.w<.1 && r.y<.25 && r.h<.1);
+});
+
 test('150 files in two selections traverse decode, crop, measurement and grouped submission',async t=>{
   let crops=0,calls=0,open=0,peak=0;
   const controls={};
@@ -56,7 +63,7 @@ test('150 files in two selections traverse decode, crop, measurement and grouped
   const service={readVersions:async()=>new Map(),saveBatch:async(farm,groups,secret,progress)=>{
     for(const [v,g] of groups){saved.push(...g.rows);progress(v,g.rows.length);}
   }};
-  setupBatch({before(){}},()=>service,()=>[{name:'Test',id:'x',verticals:2,perVertical:456,bedsPerVertical:12}],true);
+  setupBatch({prepend(){}},()=>service,()=>[{name:'Test',id:'x',verticals:2,perVertical:456,bedsPerVertical:12}],false);
   controls.select.value='x';
   const picker=controls['[type=file]'];
   for(let k=0;k<2;k++){
@@ -72,6 +79,14 @@ test('150 files in two selections traverse decode, crop, measurement and grouped
   assert.equal(crops,150);
   assert.equal(peak,1);
   assert.equal(open,0);
+  assert.equal(saved.length,0);
+  assert.equal(controls['[data-report]'].hidden,false);
+  assert.match(controls['[data-summary]'].textContent,/150 plants ready/);
+  await controls['[data-submit]'].onsubmit({preventDefault(){}});
+  assert.equal(saved.length,0);
+  controls['[type=password]'].value='mock-credential';
+  await controls['[data-submit]'].onsubmit({preventDefault(){}});
+  assert.equal(controls['[type=password]'].value,'');
   assert.equal(saved.length,150);
   assert.equal(new Set(saved.map(r=>r.p)).size,150);
   assert.ok(saved.every(r=>r.data.stage==='sapling' && !('diagram' in r.data)));

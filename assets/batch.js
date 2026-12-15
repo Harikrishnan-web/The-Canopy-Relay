@@ -42,15 +42,54 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
       <label>Choose multiple photos<input type="file" accept="image/*" multiple></label>
       <p>Choose 150 or more photos at once, or open the picker again to add more.</p>
       <output data-queue>0 photos selected</output> <button type="button" data-clear hidden>Clear selection</button>
-      ${admin?'':'<label>Submission password<input type="password" autocomplete="off" required></label>'}
-      <p>Scan and save automatically updates matching plants. Unrecognized files are skipped. Images stay on this device.</p>
-      <button class="primary">Scan and save automatically</button>
-      <button type="button" hidden>Cancel</button>
-    </form><p role="status"></p><ul></ul>`;
+      <p>Review the results before saving. Photos stay on this device.</p>
+      <button class="primary">Scan photos</button>
+      <button type="button" data-cancel hidden>Cancel scan</button>
+    </form>
+    <p role="status" tabindex="-1"></p>
+    <section hidden data-report>
+      <h3>Scan report</h3>
+      <p data-summary></p>
+      <ul style="max-height:45vh;overflow:auto;overflow-wrap:anywhere;padding-left:1.2rem"></ul>
+      <form data-submit method="post" hidden>
+        ${admin?'':'<label>Submission password<input type="password" autocomplete="off" required></label>'}
+        <button class="primary">Save reviewed readings</button>
+      </form>
+      <button type="button" data-discard>Discard report</button>
+    </section>`;
   if(admin)anchor.before(box);else anchor.prepend(box);
   const find=q=>box.querySelector(q);
   const form=find('form'),select=find('select'),picker=find('[type=file]'),password=find('[type=password]');
-  const status=find('[role=status]'),log=find('ul'),cancel=find('button[type=button]:last-of-type');
+  const status=find('[role=status]'),log=find('ul'),cancel=find('[data-cancel]');
+  const report=find('[data-report]'),submit=find('[data-submit]'),discard=find('[data-discard]');
+  const summary=find('[data-summary]'),save=find('[data-submit] button');
+  let pending=null;
+  function clearReport(){
+    pending=null;
+    report.hidden=submit.hidden=true;
+    form.hidden=false;
+    submit.reset();
+    log.replaceChildren();
+  }
+  discard.onclick=()=>{clearReport();status.textContent='Report discarded. No changes saved.';};
+  submit.onsubmit=async event=>{
+    event.preventDefault();
+    if(!pending || save.disabled || (!admin && !password.value))return;
+    const snapshot=pending,secret=admin?undefined:password.value;
+    if(password)password.value='';
+    save.disabled=discard.disabled=true;
+    let saved=0;
+    status.textContent='Saving readings…';
+    try{
+      await service().saveBatch(snapshot.farm,snapshot.groups,secret,(_,n)=>{saved+=n;});
+      if(snapshot!==pending)return;
+      clearReport();
+      status.textContent=saved+' plants updated.';
+    }catch(e){
+      if(snapshot===pending)status.textContent=e.code==='auth/invalid-credential'?
+        'Incorrect submission password. Try again.':saved+' plants saved in completed verticals. '+e.message;
+    }finally{save.disabled=discard.disabled=false;}
+  };
   let run,signature='',queue=[];
   const clear=find('[data-clear]'),total=find('[data-queue]');
   function updateQueue(){
@@ -67,7 +106,7 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
   const note=text=>{const li=document.createElement('li');li.textContent=text;log.append(li);};
   function stop(){
     run?.abort();
-    form.reset();queue=[];updateQueue();
+    clearReport();form.reset();queue=[];updateQueue();
     log.replaceChildren();
     status.textContent='';
   }
@@ -82,12 +121,12 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
   cancel.onclick=()=>run?.abort();
   form.onsubmit=async event=>{
     event.preventDefault();
-    if(run)return;
+    if(run||pending)return;
     const farm=farms().find(f=>f.id===select.value);
     if(!farm)return;
     if(!queue.length){status.textContent='Choose photos first.';return;}
     before();
-    const files=queue,secret=password?.value;
+    const files=queue;
     queue=[];updateQueue();
     const count=files.length;
     if(password)password.value='';
@@ -96,7 +135,7 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
     const controls=[select,picker,password,find('.primary')].filter(Boolean);
     controls.forEach(c=>c.disabled=true);
     cancel.hidden=false;log.replaceChildren();
-    let saved=0,skipped=0;
+    let accepted=0,skipped=0;
     try{
       status.textContent='Checking filenames…';
       for(const file of files){
@@ -129,17 +168,25 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
         if(views.length){
           const data=combine(views,bed);
           groups.get(v).rows.push({p,data});
-          note(label+' · '+views.length+' accepted · '+(data.stage||'Stage conflict, stage and yield skipped')+' · '+(data.leaves??'—')+' leaflets');
+          accepted++;
+          const percent=n=>n==null?'—':n+'%';
+          note([label,views.length+' photos accepted',data.stage||'Conflicting stages, stage and yield skipped',
+            (data.leaves??'—')+' leaflets',(data.count??'—')+' tomatoes','Health '+percent(data.health),
+            'Moisture '+percent(data.moisture),data.disease].join(' · '));
         }
       }
       if(signal.aborted)return;
       cancel.hidden=true;
-      status.textContent='Saving readings…';
-      if([...groups.values()].some(g=>g.rows.length)){
-        await service().saveBatch(farm,groups,secret,(v,n)=>{saved+=n;});
+      summary.textContent=farm.name+' · '+count+' photos · '+accepted+' plants ready · '+skipped+' photos skipped';
+      status.textContent=accepted?'Review the report below. Nothing has been saved.':'No readings accepted. Check the report below.';
+      form.hidden=true;
+      report.hidden=false;
+      if(accepted){
+        pending={farm,groups};
+        submit.hidden=false;
       }
-      status.textContent=saved+' plants updated · '+skipped+' photos skipped.';
-    }catch(e){status.textContent=saved+' plants saved in completed verticals. '+e.message;}
+      status.focus?.();
+    }catch(e){status.textContent=e.message;}
     finally{
       if(signal.aborted)status.textContent='Scan cancelled.';
       controls.forEach(c=>c.disabled=false);
