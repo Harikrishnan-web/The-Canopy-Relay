@@ -39,7 +39,9 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
     <p>Use B2V1P3.jpg for Bed 2, Vertical 1, Plant 3. Add _2, _3 for extra views of the same plant. Use one plant per photo.</p>
     <form method="post">
       <label>Destination farm<select required></select></label>
-      <label>Choose multiple photos<input type="file" accept="image/*" multiple required></label>
+      <label>Choose multiple photos<input type="file" accept="image/*" multiple></label>
+      <p>Choose 150 or more photos at once, or open the picker again to add more.</p>
+      <output data-queue>0 photos selected</output> <button type="button" data-clear hidden>Clear selection</button>
       ${admin?'':'<label>Submission password<input type="password" autocomplete="off" required></label>'}
       <p>Scan and save automatically updates matching plants. Unrecognized files are skipped. Images stay on this device.</p>
       <button class="primary">Scan and save automatically</button>
@@ -48,12 +50,24 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
   if(admin)anchor.before(box);else anchor.prepend(box);
   const find=q=>box.querySelector(q);
   const form=find('form'),select=find('select'),picker=find('[type=file]'),password=find('[type=password]');
-  const status=find('[role=status]'),log=find('ul'),cancel=find('[type=button]');
-  let run,signature='';
+  const status=find('[role=status]'),log=find('ul'),cancel=find('button[type=button]:last-of-type');
+  let run,signature='',queue=[];
+  const clear=find('[data-clear]'),total=find('[data-queue]');
+  function updateQueue(){
+    total.textContent=queue.length+' photos selected';
+    clear.hidden=!queue.length;
+    picker.value='';
+  }
+  picker.onchange=()=>{
+    for(const file of picker.files)queue.push(file);
+    updateQueue();
+    status.textContent='';
+  };
+  clear.onclick=()=>{queue=[];updateQueue();};
   const note=text=>{const li=document.createElement('li');li.textContent=text;log.append(li);};
   function stop(){
     run?.abort();
-    form.reset();
+    form.reset();queue=[];updateQueue();
     log.replaceChildren();
     status.textContent='';
   }
@@ -71,9 +85,11 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
     if(run)return;
     const farm=farms().find(f=>f.id===select.value);
     if(!farm)return;
+    if(!queue.length){status.textContent='Choose photos first.';return;}
     before();
-    const files=[...picker.files],secret=password?.value;
-    picker.value='';
+    const files=queue,secret=password?.value;
+    queue=[];updateQueue();
+    const count=files.length;
     if(password)password.value='';
     const {signal}=run=new AbortController();
     const refs=loadReferences(),targets=new Map(),groups=new Map();
@@ -91,16 +107,17 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
           if(!groups.has(target.v))groups.set(target.v,{rows:[]});
         }catch(e){note(file.name+' — '+e.message);skipped++;}
       }
+      files.length=0;
       for(const [v,group] of groups){
         if(signal.aborted)return;
         group.versions=await service().readVersions(farm.id,v);
       }
-      let i=0;
+      let i=skipped;
       for(const {label,v,p,bed,files:photos} of targets.values()){
         const views=[];
         for(const file of photos){
           if(signal.aborted)return;
-          const prefix=label+' · '+(++i)+' of '+(files.length)+' · ';
+          const prefix=label+' · '+(++i)+' of '+count+' · ';
           status.textContent=prefix+'Analyzing…';
           try{
             const result=await analyzePhoto(file,{signal,onStatus:t=>status.textContent=prefix+t});
@@ -108,6 +125,7 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
             views.push({health,leaves,count,disease,stage,moisture:moistureEstimate(soilSignal,refs)});
           }catch(e){if(signal.aborted)return;note(file.name+' — '+e.message);skipped++;}
         }
+        photos.length=0;
         if(views.length){
           const data=combine(views,bed);
           groups.get(v).rows.push({p,data});

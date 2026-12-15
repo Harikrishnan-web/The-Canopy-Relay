@@ -1,9 +1,40 @@
 import {identifyTomato} from './identify.js';
 import {analyzePixels,greenPixel} from './vision.js';
 
-const maxBytes = 25 * 1024 * 1024;
 const allowedTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 const cancelled = () => new DOMException('Scan cancelled', 'AbortError');
+
+// Find locally supported foliage and ignore isolated green noise in soil.
+// Coordinates are normalized so the crop can be sampled from the original.
+export function plantWindow({width,height,data}){
+  const columns=new Uint32Array(width),rows=new Uint32Array(height);
+  const green=new Uint8Array(width*height);
+  for(let i=0;i<green.length;i++){
+    const p=i*4;
+    green[i]=data[p+3]>=128 && greenPixel(data[p],data[p+1],data[p+2]);
+  }
+  let count=0;
+  for(let y=1;y<height-1;y++)for(let x=1;x<width-1;x++){
+    const i=y*width+x;
+    if(!green[i] || green[i-1]+green[i+1]+green[i-width]+green[i+width]<2)continue;
+    columns[x]++;rows[y]++;count++;
+  }
+  if(count<12)return null;
+  function span(bins){
+    let left=0,right=bins.length,a=count*.015,b=a;
+    while((a-=bins[left])>0)left++;
+    while((b-=bins[right-1])>0)right--;
+    return [left,right];
+  }
+  const [x,x2]=span(columns),[y,y2]=span(rows);
+  const size=Math.max(x2-x,y2-y);
+  if(size>Math.max(width,height)*.67 || count>width*height*.18)return false;
+  // Leave extra context below the stem for the soil estimator.
+  const w=Math.min(width,Math.ceil(size*1.54)),h=Math.min(height,Math.ceil(size*1.65));
+  const left=Math.max(0,Math.min(width-w,Math.round((x+x2-w)/2)));
+  const top=Math.max(0,Math.min(height-h,Math.round((y+y2-h)/2+size*.14)));
+  return {x:left/width,y:top/height,w:w/width,h:h/height};
+}
 
 // Use an ordinary canvas so the same path works on mobile browsers without WebGPU,
 // OffscreenCanvas or a hardware-accelerated image decoder.
@@ -27,7 +58,7 @@ export async function analyzeFrame(source, {signal, onStatus, wide=false, expect
       const bounds=rowBounds(pixels,expected);
       // A row containing one plant should give exactly the same result as
       // single mode. Reuse the source photo before its object URL is revoked.
-      if(bounds.length===2 && source.naturalWidth){
+      if(bounds.length===2){
         pixels.data.fill(0);
         canvas.width=canvas.height=0;
         return [await analyzeFrame(source,{signal,onStatus})];
@@ -40,12 +71,44 @@ export async function analyzeFrame(source, {signal, onStatus, wide=false, expect
         try{
           const ctx=tile.getContext('2d',{willReadFrequently:true});
           ctx.drawImage(canvas,left,0,right-left,canvas.height,0,0,tile.width,tile.height);
+          const overview=ctx.getImageData(0,0,tile.width,tile.height);
+          const region=plantWindow(overview);
+          if(!region)return overview;
+          overview.data.fill(0);
+          // Use the original still, or the frozen frame for live rows.
+          const original=source.naturalWidth?source:canvas;
+          const ratio=(original.naturalWidth||original.width)/canvas.width;
+          const w=(right-left)*region.w*ratio,h=region.h*(original.naturalHeight||original.height);
+          const zoom=Math.min(640/Math.max(w,h),Math.max(1,180/Math.max(w,h)));
+          tile.width=Math.max(1,Math.round(w*zoom));
+          tile.height=Math.max(1,Math.round(h*zoom));
+          ctx.drawImage(original,(left+(right-left)*region.x)*ratio,region.y*(original.naturalHeight||original.height),w,h,0,0,tile.width,tile.height);
           return ctx.getImageData(0,0,tile.width,tile.height);
         }finally{tile.width=tile.height=0;}
       };
       return await analyzeRow(pixels,{signal,onStatus,bounds,cropPixels});
     }
-    const stage=await identifyTomato(pixels,signal,onStatus);
+    let region=plantWindow(pixels);
+    if(region===null && Math.max(width,height)>640){
+      // A very small plant may disappear during the first downsample.
+      const zoom=Math.min(1,1600/Math.max(width,height));
+      canvas.width=Math.max(1,Math.round(width*zoom));
+      canvas.height=Math.max(1,Math.round(height*zoom));
+      context.drawImage(source,0,0,canvas.width,canvas.height);
+      const detail=context.getImageData(0,0,canvas.width,canvas.height);
+      try{region=plantWindow(detail);}finally{detail.data.fill(0);}
+    }
+    if(region){
+      onStatus?.('Focusing on the plant…');
+      const w=region.w*width,h=region.h*height;
+      const factor=Math.min(640/Math.max(w,h),Math.max(1,180/Math.max(w,h)));
+      canvas.width=Math.max(1,Math.round(w*factor));
+      canvas.height=Math.max(1,Math.round(h*factor));
+      context.drawImage(source,region.x*width,region.y*height,w,h,0,0,canvas.width,canvas.height);
+      pixels.data.fill(0);
+      pixels=context.getImageData(0,0,canvas.width,canvas.height);
+    }
+    const stage=await identifySection(pixels,identifyTomato,signal,onStatus);
     if (signal?.aborted) throw cancelled();
     return analyzePixels(pixels,stage);
   } finally {
@@ -56,8 +119,8 @@ export async function analyzeFrame(source, {signal, onStatus, wide=false, expect
 
 export async function analyzePhoto(file, {signal, onStatus, wide=false, expected=0} = {}) {
   if (signal?.aborted) throw cancelled();
-  if (!file?.size || file.size > maxBytes || (file.type && !allowedTypes.has(file.type.toLowerCase()))) {
-    throw Error('Choose a JPEG, PNG, WebP or supported HEIC photo up to 25 MB.');
+  if (!file?.size || (file.type && !allowedTypes.has(file.type.toLowerCase()))) {
+    throw Error('Choose a JPEG, PNG, WebP or supported HEIC photo.');
   }
   onStatus?.('Reading the photo on this device…');
   const image = new Image();
@@ -73,7 +136,7 @@ export async function analyzePhoto(file, {signal, onStatus, wide=false, expected
       image.onerror = () => reject(Error('This browser could not open the photo. Try a JPEG or take a new photo.'));
       image.src = url;
     });
-    return analyzeFrame(image, {signal, onStatus,wide,expected});
+    return await analyzeFrame(image, {signal, onStatus,wide,expected});
   } finally {
     signal?.removeEventListener('abort', abort);
     image.onload = image.onerror = null;
@@ -150,7 +213,7 @@ export function rowBounds({width,height,data},expected=0){
       start=-1;
     }
   }
-  if(!runs.length)throw Error('No clear foliage groups. Frame one row in daylight.');
+  if(!runs.length)return [0,width];
   const gaps=[0,...runs.slice(1).map(([x],i)=>Math.round((runs[i][1]+x)/2)),width];
   // On a long row, prefer actual gaps. In closer views suppress small
   // fragments and retain the boundaries of the dominant crowns.
