@@ -94,7 +94,7 @@ const camera=setupCamera($('capture'), (data,results)=>{
   review.load(results);
   form.hidden=false;
   selectFarm(true);
-  if(!farms.length)$('saveState').textContent='Register a farm in Admin before saving.';
+  if(!farms.length)$('saveState').textContent='No registered farms are available for saving.';
   $('reviewTitle').focus();
 },()=>{
   review.clear();revision++;ready=false;version=undefined;

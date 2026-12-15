@@ -71,6 +71,9 @@ export async function saveVertical({farmId,v,count,beds,versions},data,progress)
     throw Error(saved+' of '+count+' plants updated. '+error.message);
   }
 }
+const submissionAccount='scan-submit@the-leaf-doctor.firebaseapp.com';
+export const verifyReportPassword=password=>withPassword(submissionAccount,password);
+
 async function withPassword(email,password,operation) {
   const isolated=initializeApp(firebaseConfig,`action-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0]}`);
   try {
@@ -80,7 +83,7 @@ async function withPassword(email,password,operation) {
     }
     const session=initializeAuth(isolated,{persistence:inMemoryPersistence});
     await signInWithEmailAndPassword(session,email,password);
-    return await operation(getFirestore(isolated));
+    if(operation)return await operation(getFirestore(isolated));
   } finally { await deleteApp(isolated); }
 }
 export async function readVersions(id,v){
@@ -95,12 +98,12 @@ export function saveBatch(farm,groups,password,progress){
     }
   }
   return password===undefined ? saveAll(db) : withPassword(
-    'scan-submit@the-leaf-doctor.firebaseapp.com',password,saveAll);
+    submissionAccount,password,saveAll);
 }
 export function submitScan(id,v,rows,versions,password){
   const write=database=>writeScan(database,id,v,rows,versions);
   return password===undefined ? write(db) : withPassword(
-    'scan-submit@the-leaf-doctor.firebaseapp.com',password,write);
+    submissionAccount,password,write);
 }
 async function writeScan(database,id,v,rows,versions,original){
   const farm=doc(database,'farms',id);

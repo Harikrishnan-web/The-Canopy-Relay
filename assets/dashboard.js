@@ -18,7 +18,7 @@ const ws=workspace({onError,onRender(farm,rows,docs,{farmsReady,loaded}){
  $('farmPicker').hidden=!farm;
  $('overview').hidden=!farm || (!loaded && !docs.length);
  if(!farm){
-   showStatus(farmsReady?'No farms registered yet. Add a farm in Admin to get started.':'Loading registered farms…');
+   showStatus(farmsReady?'No farms registered yet.':'Loading registered farms…');
    return;
  }
  if(!loaded && !docs.length){

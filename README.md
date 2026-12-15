@@ -2,7 +2,7 @@
 
 [Dashboard](https://harikrishnan-web.github.io/The-Canopy-Relay/) · [Admin](https://harikrishnan-web.github.io/The-Canopy-Relay/admin.html) · [Image scan](https://harikrishnan-web.github.io/The-Canopy-Relay/scan.html) (when enabled)
 
-Canopy Relay monitors tomato plants in vertical farms. Open **`index.html`** to select a farm, inspect its layout, and see live readings. Open **`admin.html`** to register farms, resize layouts, edit plants, and control the public scanner. When an administrator enables public scanning, **`scan.html`** appears in navigation.
+Canopy Relay monitors tomato plants in vertical farms. Open **`index.html`** to select a farm, inspect its layout, and see live readings. Use the direct [Admin link](https://harikrishnan-web.github.io/The-Canopy-Relay/admin.html) to register farms, resize layouts, edit plants, and control the public scanner. Public navigation omits Admin. The URL remains public and management requires administrator sign-in. When an administrator enables public scanning, **`scan.html`** appears in navigation.
 
 The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Firebase Authentication identifies users, Cloud Firestore stores readings and enforces permissions, and the browser analyzes camera frames and photos locally. GitHub Actions prepares the deployment artifact. Running the site requires neither a Node server nor a package install.
 
@@ -25,7 +25,9 @@ The site runs on GitHub Pages with HTML, CSS, and browser JavaScript modules. Fi
 
 Each vertical starts with a single illustrated plant and the rounded mean of its recorded health readings. The summary includes readings on every plant page. A zero counts, and empty positions are excluded. A dash means health has not yet been recorded. Select the summary to open the plants or close it again. Bed and vertical numbers come from the selected position.
 
-Choose **Reset report** to start a new reporting period for the selected farm. After confirmation, the dashboard and admin page share a start time stored in this browser's local storage. This leaves the live database, farm layout and all metrics unchanged. Downloads now include only positions whose most recent Firestore save is later than that time, ordered by vertical and plant. Multiple edits to a position produce one row with its latest values. The button waits for new readings when there are none. **Restore full report** clears the start time and includes every position again. The local clock should be accurate. Other browsers and devices have independent periods.
+Choose **Reset report** and enter the submission password to start a new period for this farm. **Restore full report** requires the same password and removes the start time and date filters. **Clear filters** removes ordinary date filters without a password when there is no active reset.
+
+Firebase Authentication verifies the password in an isolated session, even when public scanning is disabled. The dashboard and Admin share the start time in this browser's local storage. Only positions saved after that time appear, with one latest reading per position. The password protects these controls. Clearing browser storage also removes the local period. Farm records, metrics and other devices remain unchanged.
 
 ### Same readings for a vertical
 

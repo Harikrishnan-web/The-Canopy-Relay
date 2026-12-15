@@ -1,3 +1,4 @@
+import {setupReportAccess} from './report-access.js';
 import {setupReview} from './scan-review.js';
 import {downloadReport,inPeriod,scanMeans,withMeans} from './report.js';
 import {setupCamera} from './camera.js';
@@ -44,20 +45,22 @@ export function workspace({admin=false,onRender,onError}){
    $('report').disabled=!loaded||exporting||!!invalid||!!((filtered||scanned)&&!total);
    $('resetReport').hidden=farm.schema!==2;
    $('fullReport').hidden=!filtered;
+   $('fullReport').textContent=since?'Restore full report':'Clear filters';
    const scope=filtered?total+' matching readings':scanned?total+' scanned plants':'All plant positions';
    const note=scanned?'Only plants last updated by scan.':'Missing numbers on unscanned plants use labeled scan averages when available.';
    $('reportPeriod').textContent=invalid?'End date must be on or after start date.':
       scope+' · '+note+(since?' Since '+new Date(since).toLocaleString()+' in this browser.':'');
  }
- $('resetReport').onclick=()=>{
-   if(!farm || !loaded || !confirm('Start a new report period for '+farm.name+' in this browser? Only plants updated after now will be exported. Farm readings will stay unchanged.'))return;
-   try{localStorage.setItem(reportKey(),String(Date.now()));reportState();}
-   catch{$('reportPeriod').textContent='Allow browser storage to reset this report.';}
- };
+ const reportAccess=setupReportAccess({
+   getFarm:()=>loaded&&!exporting?farm:null,
+   verify:async password=>(await cloud).verifyReportPassword(password),
+   refresh:reportState
+ });
+ $('resetReport').onclick=()=>reportAccess.open(false);
  $('fullReport').onclick=()=>{
+   if(period())return reportAccess.open(true);
    $('fromDate').value=$('toDate').value='';
-   try{localStorage.removeItem(reportKey());reportState();}
-   catch{$('reportPeriod').textContent='Browser storage is unavailable.';}
+   reportState();
  };
  window.addEventListener('storage',e=>{if(farm && e.key===reportKey())reportState();});
  $('report').onclick=async()=>{
@@ -173,7 +176,7 @@ export function workspace({admin=false,onRender,onError}){
    $('farm').innerHTML=list.map(f=>`<option value="${escape(f.id)}">${escape(f.name)}</option>`).join('');
    if(farm)$('farm').value=farm.id;
    if(same){render();return;}
-   stopPlants();generation++;close();first=1;expanded=0;starts.clear();
+   reportAccess.close();stopPlants();generation++;close();first=1;expanded=0;starts.clear();
    if(farm && wanted===farm.id && positionInFarm(farm,target)){
      const [v,p]=target.slice(1).split('-P').map(Number);
      expanded=v;
