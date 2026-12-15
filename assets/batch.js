@@ -32,6 +32,12 @@ export function combine(views,bed){
   return data;
 }
 
+export function remainingTime(seconds){
+  if(!Number.isFinite(seconds))return 'Estimating time left…';
+  const n=Math.max(1,Math.ceil(seconds));
+  return 'About '+(n>=60?Math.floor(n/60)+'m ':'')+(n%60)+'s left';
+}
+
 export function setupBatch(anchor,service,farms,admin,before=()=>{}){
   const box=document.createElement('details');
   box.className='calibration';
@@ -48,7 +54,10 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
     </form>
     <p role="status" tabindex="-1"></p>
     <section hidden data-report>
-      <h3>Scan report</h3>
+      <h3>Live scan report</h3>
+      <strong data-done></strong>
+      <progress aria-label="Photos processed" style="display:block;width:100%;height:1rem;accent-color:#17734a;margin:.4rem 0"></progress>
+      <span data-time></span>
       <p data-summary></p>
       <ul style="max-height:45vh;overflow:auto;overflow-wrap:anywhere;padding-left:1.2rem"></ul>
       <form data-submit method="post" hidden>
@@ -63,6 +72,7 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
   const status=find('[role=status]'),log=find('ul'),cancel=find('[data-cancel]');
   const report=find('[data-report]'),submit=find('[data-submit]'),discard=find('[data-discard]');
   const summary=find('[data-summary]'),save=find('[data-submit] button');
+  const bar=find('progress'),done=find('[data-done]'),time=find('[data-time]');
   let pending=null;
   function clearReport(){
     pending=null;
@@ -103,7 +113,13 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
     status.textContent='';
   };
   clear.onclick=()=>{queue=[];updateQueue();};
-  const note=text=>{const li=document.createElement('li');li.textContent=text;log.append(li);};
+  const note=text=>{
+    const li=document.createElement('li');
+    li.textContent=text;
+    const follow=log.scrollHeight-log.scrollTop-log.clientHeight<32;
+    log.append(li);
+    if(follow)log.scrollTop=log.scrollHeight;
+  };
   function stop(){
     run?.abort();
     clearReport();form.reset();queue=[];updateQueue();
@@ -131,64 +147,101 @@ export function setupBatch(anchor,service,farms,admin,before=()=>{}){
     const count=files.length;
     if(password)password.value='';
     const {signal}=run=new AbortController();
-    const refs=loadReferences(),targets=new Map(),groups=new Map();
+    const refs=loadReferences(),targets=new Map(),groups=new Map(),jobs=[];
     const controls=[select,picker,password,find('.primary')].filter(Boolean);
     controls.forEach(c=>c.disabled=true);
     cancel.hidden=false;log.replaceChildren();
-    let accepted=0,skipped=0;
+    report.hidden=false;submit.hidden=discard.hidden=true;
+    bar.max=count;
+    let processed=0,accepted=0,skipped=0,measured=0,firstFinish=0;
+    function progress(scanned=false){
+      const now=performance.now();
+      if(scanned && ++measured===1)firstFinish=now;
+      bar.value=processed;
+      done.textContent=processed+' of '+count+' photos · '+Math.floor(100*processed/count)+'%';
+      // Ignore model startup and invalid filenames when forecasting throughput.
+      time.textContent=processed===count?'Complete':remainingTime(measured>1?
+        (now-firstFinish)/1000/(measured-1)*(count-processed):Infinity);
+      summary.textContent=farm.name+' · '+accepted+' plants ready · '+skipped+' photos skipped';
+    }
+    progress();
+    const percent=n=>n==null?'—':n+'%';
+    const describe=d=>[d.stage||'Stage conflict, stage and yield skipped',
+      (d.leaves??'—')+' leaflets',(d.count??'—')+' tomatoes','Health '+percent(d.health),
+      'Moisture '+percent(d.moisture),d.disease].join(' · ');
     try{
       status.textContent='Checking filenames…';
       for(const file of files){
         try{
           const target=photoTarget(file.name,farm);
-          if(!targets.has(target.label))targets.set(target.label,{...target,files:[]});
-          targets.get(target.label).files.push(file);
+          if(!targets.has(target.label))targets.set(target.label,{...target,views:[],remaining:0});
+          const plant=targets.get(target.label);
+          plant.remaining++;
+          jobs.push({file,plant});
           if(!groups.has(target.v))groups.set(target.v,{rows:[]});
-        }catch(e){note(file.name+' — '+e.message);skipped++;}
+        }catch(e){note(file.name+' — '+e.message);skipped++;processed++;}
       }
       files.length=0;
-      for(const [v,group] of groups){
-        if(signal.aborted)return;
-        group.versions=await service().readVersions(farm.id,v);
-      }
-      let i=skipped;
-      for(const {label,v,p,bed,files:photos} of targets.values()){
-        const views=[];
-        for(const file of photos){
-          if(signal.aborted)return;
-          const prefix=label+' · '+(++i)+' of '+count+' · ';
-          status.textContent=prefix+'Analyzing…';
+      progress();
+      let next=0;
+      async function scanNext(){
+        while(next<jobs.length && !signal.aborted){
+          const index=next++,{file,plant}=jobs[index];
+          jobs[index]=null;
+          const {label,v,p,bed,views}=plant;
           try{
-            const result=await analyzePhoto(file,{signal,onStatus:t=>status.textContent=prefix+t});
+            const result=await analyzePhoto(file,{signal,onStatus:t=>{
+              if(!signal.aborted)status.textContent=label+' · '+t;
+            }});
+            if(signal.aborted)return;
             const {health,leaves,count,disease,stage,soilSignal}=result;
-            views.push({health,leaves,count,disease,stage,moisture:moistureEstimate(soilSignal,refs)});
-          }catch(e){if(signal.aborted)return;note(file.name+' — '+e.message);skipped++;}
-        }
-        photos.length=0;
-        if(views.length){
-          const data=combine(views,bed);
-          groups.get(v).rows.push({p,data});
-          accepted++;
-          const percent=n=>n==null?'—':n+'%';
-          note([label,views.length+' photos accepted',data.stage||'Conflicting stages, stage and yield skipped',
-            (data.leaves??'—')+' leaflets',(data.count??'—')+' tomatoes','Health '+percent(data.health),
-            'Moisture '+percent(data.moisture),data.disease].join(' · '));
+            const view={health,leaves,count,disease,stage,moisture:moistureEstimate(soilSignal,refs)};
+            views.push(view);
+            note(file.name+' · '+describe(view));
+          }catch(e){
+            if(signal.aborted)return;
+            note(file.name+' — '+e.message);skipped++;
+          }
+          if(--plant.remaining===0 && views.length){
+            const data=combine(views,bed);
+            groups.get(v).rows.push({p,data});
+            if(views.length>1)note(label+' · Combined reading · '+describe(data));
+            accepted++;
+          }
+          processed++;
+          progress(true);
         }
       }
+      // Overlap decoding and framing with one serialized model worker.
+      const device=globalThis.navigator;
+      const parallel=(device?.hardwareConcurrency??4)>=4 && (device?.deviceMemory??4)>=4;
+      const lanes=parallel && jobs.length>1?2:1;
+      const versions=async()=>{
+        for(const [v,group] of groups){
+          if(signal.aborted)return;
+          group.versions=await service().readVersions(farm.id,v);
+        }
+      };
+      await Promise.all([versions(),...Array.from({length:lanes},scanNext)]);
       if(signal.aborted)return;
       cancel.hidden=true;
-      summary.textContent=farm.name+' · '+count+' photos · '+accepted+' plants ready · '+skipped+' photos skipped';
       status.textContent=accepted?'Review the report below. Nothing has been saved.':'No readings accepted. Check the report below.';
       form.hidden=true;
-      report.hidden=false;
+      discard.hidden=false;
       if(accepted){
         pending={farm,groups};
         submit.hidden=false;
       }
       status.focus?.();
-    }catch(e){status.textContent=e.message;}
+    }catch(e){
+      run.abort();clearReport();
+      status.textContent=e.message;
+    }
     finally{
-      if(signal.aborted)status.textContent='Scan cancelled.';
+      if(signal.aborted && !report.hidden){
+        clearReport();
+        status.textContent='Scan cancelled. No changes saved.';
+      }
       controls.forEach(c=>c.disabled=false);
       cancel.hidden=true;run=null;
     }

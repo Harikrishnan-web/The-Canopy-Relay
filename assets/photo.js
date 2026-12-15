@@ -150,7 +150,11 @@ export async function analyzePhoto(file, {signal, onStatus, wide=false, expected
       image.onerror = () => reject(Error('This browser could not open the photo. Try a JPEG or take a new photo.'));
       image.src = url;
     });
-    return await analyzeFrame(image, {signal, onStatus,wide,expected});
+    // Single-plant framing draws synchronously before classification. Release
+    // the full photo while the worker processes its smaller pixel buffer.
+    const analysis=analyzeFrame(image,{signal,onStatus,wide,expected});
+    if(!wide)return analysis;
+    return await analysis;
   } finally {
     signal?.removeEventListener('abort', abort);
     image.onload = image.onerror = null;

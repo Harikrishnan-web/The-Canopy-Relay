@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {setupBatch} from '../assets/batch.js';
+import {setupBatch,remainingTime} from '../assets/batch.js';
 import {plantWindow} from '../assets/photo.js';
 
 function soilFrame(width,height,x,y,size){
@@ -34,6 +34,7 @@ test('150 files in two selections traverse decode, crop, measurement and grouped
   const controls={};
   const root={querySelector:key=>controls[key]??={replaceChildren(){},append(){},reset(){}}};
   const mocks={
+    navigator:{hardwareConcurrency:8,deviceMemory:8},
     document:{createElement(tag){
       if(tag==='details')return root;
       if(tag!=='canvas')return {};
@@ -64,6 +65,11 @@ test('150 files in two selections traverse decode, crop, measurement and grouped
     for(const [v,g] of groups){saved.push(...g.rows);progress(v,g.rows.length);}
   }};
   setupBatch({prepend(){}},()=>service,()=>[{name:'Test',id:'x',verticals:2,perVertical:456,bedsPerVertical:12}],false);
+  const history=[],entries=[];
+  controls.ul.append=li=>entries.push(li.textContent);
+  Object.defineProperty(controls.progress,'value',{set(n){
+    history.push({n,shown:!controls['[data-report]'].hidden,locked:controls['[data-submit]'].hidden,rows:entries.length});
+  }});
   controls.select.value='x';
   const picker=controls['[type=file]'];
   for(let k=0;k<2;k++){
@@ -77,7 +83,11 @@ test('150 files in two selections traverse decode, crop, measurement and grouped
   await controls.form.onsubmit({preventDefault(){}});
   assert.equal(calls,150);
   assert.equal(crops,150);
-  assert.equal(peak,1);
+  assert.equal(peak,2);
+  assert.deepEqual(history.filter(x=>x.n>0).map(x=>x.n),Array.from({length:150},(_,i)=>i+1));
+  assert.ok(history.every(x=>x.shown && x.locked && x.rows===x.n));
+  assert.equal(controls['[data-time]'].textContent,'Complete');
+  assert.equal(controls['[data-done]'].textContent,'150 of 150 photos · 100%');
   assert.equal(open,0);
   assert.equal(saved.length,0);
   assert.equal(controls['[data-report]'].hidden,false);
@@ -90,4 +100,9 @@ test('150 files in two selections traverse decode, crop, measurement and grouped
   assert.equal(saved.length,150);
   assert.equal(new Set(saved.map(r=>r.p)).size,150);
   assert.ok(saved.every(r=>r.data.stage==='sapling' && !('diagram' in r.data)));
+});
+test('estimate displays the warmup state and rounds up to whole seconds',()=>{
+  assert.equal(remainingTime(Infinity),'Estimating time left…');
+  assert.equal(remainingTime(61.2),'About 1m 2s left');
+  assert.equal(remainingTime(.4),'About 1s left');
 });
